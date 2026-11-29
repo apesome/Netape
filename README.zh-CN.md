@@ -27,7 +27,7 @@
 | 常用工具 | 富文本笔记、SSH 密钥管理、关键词高亮、服务器信息查看 |
 | 个性化 | 深浅色主题、多种布局，中文、英文、德文、日文界面选项 |
 
-WSL 与 SMB 仅适用于 Windows。AI 需要自行配置服务；余额、额度查询取决于供应商是否提供接口。AI 界面部分文案在非中文语言下使用英文回退。
+WSL 仅适用于 Windows。AI 需要自行配置服务；余额、额度查询取决于供应商是否提供接口。AI 界面部分文案在非中文语言下使用英文回退。
 
 ## 功能截图
 
@@ -115,13 +115,13 @@ cargo +stable-x86_64-pc-windows-gnu run
 
 ## 插件扩展
 
-插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力；FTP 与 Windows SMB 使用独立插件 crate。
+插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力；FTP 与 SMB 使用独立插件 crate。
 
 插件市场已支持**签名 HTTPS 索引**与按平台下载，包含进度、取消、完整性校验和暂存安装。「设置 → 插件」中继续支持从本地目录安装，安装位置为 `~/.netape/plugins/<id>/`。
 
 开发时可通过 `NETAPE_PLUGIN_CATALOG` 指定本地插件目录，每个插件一个子目录。程序还会依次查找可执行文件旁和源码根目录中的 `plugins-dist/`。该目录被 Git 忽略，现有桌面打包配置也不会自动携带其内容。
 
-FTP 支持 Windows x64、macOS Intel / Apple Silicon、Linux x64 / ARM64；SMB 仅支持 Windows x64。[签名索引](https://apesome.github.io/Netape/plugins/v1/index.json)会自动匹配当前平台，可在设置中在线安装。详见[插件发布指南](docs/plugin-distribution.md)和 [GitHub 打包发布指南](docs/github-release.md)。FTP、SMB 同仓库维护、独立版本发布。
+FTP 支持 Windows x64、macOS Intel / Apple Silicon 和 Linux x64 / ARM64。SMB 1.0.0 增加 macOS 和 Linux 上的 SMB 2/3 支持，需要启用跨平台 SMB 的 Netape 主程序。已发布的安装包以[签名索引](https://apesome.github.io/Netape/plugins/v1/index.json)为准。详见[插件发布指南](docs/plugin-distribution.md)和 [GitHub 打包发布指南](docs/github-release.md)。
 
 ## 项目结构
 
@@ -135,7 +135,7 @@ crates/
   netape-pty/              本地终端抽象
   netape-terminal/         终端基础类型
   netape-ftp/              FTP 插件程序
-  netape-smb/              Windows SMB 插件程序
+  netape-smb/              SMB 插件程序
 public/                    图标等静态资源
 tests/                     前端逻辑测试
 docs/                      设计说明、指南与功能截图

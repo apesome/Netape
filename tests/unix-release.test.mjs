@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { validateBundle, mergeCatalog } from '../scripts/unix-release.mjs';
+import { validateBundle, mergeCatalog, publishedPluginArtifact } from '../scripts/unix-release.mjs';
 
 test('platform publisher rejects changed files, traversal and wrong provenance', () => {
   const dir = mkdtempSync(join(tmpdir(), 'netape-unix-test-'));
@@ -36,4 +36,27 @@ test('catalog expansion preserves Windows and rejects changing an existing targe
   assert.throws(() => mergeCatalog(merged, addition), /Immutable/);
   addition.plugins[0].version = '1.2.0';
   assert.throws(() => mergeCatalog(current, addition), /version conflict/);
+});
+
+test('SMB platform can be added without disturbing the published Windows package', () => {
+  const target = 'x86_64-unknown-linux-gnu';
+  const current = { plugins: [{ id: 'smb', version: '1.1.0', platforms: { 'x86_64-pc-windows-gnu': { sha256: 'windows' } } }] };
+  const addition = { plugins: [{ id: 'smb', version: '1.1.0', platforms: { [target]: { sha256: 'linux' } } }] };
+  assert.deepEqual(mergeCatalog(current, addition).plugins[0].platforms, {
+    'x86_64-pc-windows-gnu': { sha256: 'windows' },
+    [target]: { sha256: 'linux' },
+  });
+});
+
+test('reuses previously published plugin bytes only with a matching checksum asset', () => {
+  const name = 'netape-ftp-1.1.0-aarch64-apple-darwin.tar.gz';
+  const sha256 = '1'.repeat(64);
+  const artifact = { url: 'https://github.com/example/package', archive: 'tar.gz', sha256: '2'.repeat(64), size: 128 };
+  const checksum = createHash('sha256').update(`${sha256}  ${name}\n`).digest('hex');
+  const archive = { name, digest: `sha256:${sha256}`, size: 256, state: 'uploaded' };
+  const sidecar = { name: `${name}.sha256`, digest: `sha256:${checksum}`, state: 'uploaded' };
+  assert.deepEqual(publishedPluginArtifact(artifact, name, [archive, sidecar]), { ...artifact, sha256, size: 256 });
+  assert.equal(publishedPluginArtifact(artifact, name, []), null);
+  assert.throws(() => publishedPluginArtifact(artifact, name, [archive]), /Invalid published/);
+  assert.throws(() => publishedPluginArtifact(artifact, name, [archive, { ...sidecar, digest: 'wrong' }]), /Invalid published/);
 });

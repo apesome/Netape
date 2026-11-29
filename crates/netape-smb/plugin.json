@@ -5,7 +5,7 @@
   "kind": "transfer",
   "protocol": "SMB",
   "bin": "netape-smb",
-  "description": "Windows SMB file transfer",
+  "description": "SMB file transfer",
   "author": "apesome",
   "capabilities": ["transfer"],
   "pluginApiVersion": 1

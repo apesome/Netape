@@ -2,11 +2,11 @@
 
 [中文 README](../README.zh-CN.md) · [English README](../README.md)
 
-客户端已支持签名 HTTPS 索引、按 Rust target 选择包、下载进度与取消、SHA-256 校验、安全解压、暂存替换及离线缓存。本地安装继续保留。FTP `1.1.0` 提供 Windows x64 GNU、macOS x64 / ARM64、Linux x64 / ARM64；SMB `1.0.0` 仅提供 Windows x64 GNU。归档见 [Releases](https://github.com/apesome/Netape/releases)，签名索引部署至 GitHub Pages。
+客户端已支持签名 HTTPS 索引、按 Rust target 选择包、下载进度与取消、SHA-256 校验、安全解压、暂存替换及离线缓存。本地安装继续保留。FTP `1.0.0` 提供 Windows x64 GNU、macOS x64 / ARM64、Linux x64 / ARM64。SMB `1.0.0` 的打包流程覆盖同样的目标；归档以 [Releases](https://github.com/apesome/Netape/releases) 为准，签名索引部署至 GitHub Pages。
 
 ## 是否拆仓库
 
-**建议现在继续同仓库，独立发版。** FTP 和 SMB 本来就是独立进程，通过标准输入输出的逐行 JSON-RPC 通信，没有链接到主程序。同一工作区便于同步修改接口、复用测试和构建环境。插件已使用独立版本：FTP `1.1.0`、SMB `1.0.0`，清单位于各自 crate 的 `plugin.json`。
+**建议现在继续同仓库，独立发版。** FTP 和 SMB 本来就是独立进程，通过标准输入输出的逐行 JSON-RPC 通信，没有链接到主程序。同一工作区便于同步修改接口、复用测试和构建环境。各自的发布版本以对应 crate 的 `plugin.json` 为准。
 
 插件数量、维护者或发布频率增加后，再迁到 `apesome/netape-plugins`。迁移时给插件设置自己的 workspace 依赖；保持清单、`pluginApiVersion: 1` 和 RPC 合约；打包命令加 `--repository apesome/netape-plugins`；更新索引中的包地址即可。索引地址、公钥和接口保持不变时，用户不必重装主程序。迁移前应写出并版本化 RPC 方法、字段、错误和进度事件。
 
@@ -23,7 +23,7 @@
 
 默认索引：`https://apesome.github.io/Netape/plugins/v1/index.json`；签名文件在同地址追加 `.sig`。公开仓库与 Pages 已配置，后续通过 Actions 发布。市场合并在线条目、本地目录和已安装版本，显示来源、版本和兼容状态，不向低版本提供“更新”。在线失败时明确提示，并使用仍在有效期内、验签通过的缓存。
 
-本地目录查找顺序仍为 `NETAPE_PLUGIN_CATALOG` → 可执行文件旁 `plugins-dist/` → 源码根目录 `plugins-dist/`。安装位置：`~/.netape/plugins/<id>/`。SFTP 内置；FTP 为插件；SMB 当前只支持 Windows。
+本地目录查找顺序仍为 `NETAPE_PLUGIN_CATALOG` → 可执行文件旁 `plugins-dist/` → 源码根目录 `plugins-dist/`。安装位置：`~/.netape/plugins/<id>/`。SFTP 内置；FTP 和 SMB 通过插件提供。SMB 在 Windows 上使用系统 SMB 客户端，在 macOS 和 Linux 上直接连接 SMB 2/3 共享，无需系统挂载或安装 Samba 客户端。Netape `1.0.0` 的非 Windows 界面仍隐藏 SMB，需升级主程序。
 
 ## 发布密钥
 
@@ -55,8 +55,8 @@ node scripts/plugin-release.mjs sign
 
 ```text
 plugin-release/
-  netape-ftp-1.1.0-x86_64-pc-windows-msvc.zip
-  netape-ftp-1.1.0-x86_64-pc-windows-msvc.zip.sha256
+  netape-ftp-1.0.0-x86_64-pc-windows-msvc.zip
+  netape-ftp-1.0.0-x86_64-pc-windows-msvc.zip.sha256
   netape-smb-1.0.0-x86_64-pc-windows-msvc.zip
   index.json
   index.json.sig
@@ -79,7 +79,7 @@ cargo run -p netape-plugin-package --example verify_online -- config/plugin-mark
 ## GitHub 发布顺序
 
 1. 在目标平台测试插件连接、浏览、传输、关闭。安装器测试不代替真实协议测试。
-2. 创建 `plugin-ftp-v1.1.0`、`plugin-smb-v1.0.0` 等 Release，上传对应平台归档和 `.sha256`。同时提供匹配版本的完整对应源码与构建说明，满足 AGPL 要求。仅发布实际验证的目标。
+2. 创建 `plugin-ftp-v1.0.0`、`plugin-smb-v1.0.0` 等 Release，上传对应平台归档和 `.sha256`。同时提供匹配版本的完整对应源码与构建说明，满足 AGPL 要求。仅发布实际验证的目标。
 3. 从 Release 下载回读，确认大小、摘要与索引一致。
 4. 最后将 `index.json`、`index.json.sig` 在同一次静态部署中发布到 Pages 的 `plugins/v1/`。暂时不匹配时客户端只回退到有效旧缓存。
 5. 主程序「设置 → 插件 → 刷新」，验证下载、取消、安装、更新与卸载。
@@ -98,6 +98,6 @@ cargo run -p netape-plugin-package --example verify_online -- config/plugin-mark
 
 ## English summary
 
-Netape supports a signed HTTPS catalog, exact Rust-target selection, bounded downloads with progress/cancellation, SHA-256 verification, safe ZIP/tar.gz extraction, staged replacement, rollback and verified offline cache. Local installation remains available. FTP supports Windows x64 GNU, macOS x64/ARM64 and Linux x64/ARM64; SMB is Windows x64 GNU only. See [GitHub releases](github-release.md) for the repeatable build and publication workflow.
+Netape supports a signed HTTPS catalog, exact Rust-target selection, bounded downloads with progress/cancellation, SHA-256 verification, safe ZIP/tar.gz extraction, staged replacement, rollback and verified offline cache. Local installation remains available. SMB 1.0.0 adds macOS and Linux support for SMB 2/3 and needs an updated Netape app on those platforms. See [GitHub releases](github-release.md) for the build and publication workflow.
 
 Keep FTP/SMB in this repository for now, with independent versions and release tags. Their stdio JSON-RPC boundary permits a later move to `netape-plugins` without changing client trust/index configuration. Use the publishing script above to build archives, collect notices, merge targets and sign exact catalog bytes. The private key stays outside the repository; only its public key is embedded. Publish tested archives and matching AGPL source first, then deploy the signed index.

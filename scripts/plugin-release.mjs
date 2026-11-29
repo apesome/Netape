@@ -66,7 +66,6 @@ if (command === 'keygen') {
 } else if (command === 'pack') {
   const id=option('id'), target=option('target');
   if(!['ftp','smb'].includes(id)||!['x86_64-pc-windows-msvc','x86_64-pc-windows-gnu','aarch64-pc-windows-msvc','x86_64-unknown-linux-gnu','aarch64-unknown-linux-gnu','x86_64-apple-darwin','aarch64-apple-darwin'].includes(target)) throw new Error('Provide --id ftp|smb and a supported --target Rust triple');
-  if(id==='smb'&&!target.includes('windows')) throw new Error('SMB is currently Windows only');
   const manifest=read(join(root,`crates/netape-${id}/plugin.json`));
   const cargo=readFileSync(join(root,`crates/netape-${id}/Cargo.toml`),'utf8');
   if(!cargo.includes(`version = "${manifest.version}"`)) throw new Error('Plugin Cargo and manifest versions do not match');
@@ -86,7 +85,9 @@ if (command === 'keygen') {
       if(dep.id===pkg.id)continue;
       const folder=dirname(dep.manifest_path);
       const files=readdirSync(folder).filter(name=>/^(LICENSE|COPYING|NOTICE)([.-]|$)/i.test(name));
-      for(const name of files) { const path=join(folder,name); try { entries.push({name:`licenses/${dep.name}-${dep.version}/${basename(name)}`,data:readFileSync(path),mode:0o644}); } catch { /* directories are not license files */ } }
+      // SemVer build metadata uses '+', which package paths do not allow.
+      const licenseDirectory = `${dep.name}-${dep.version.replace('+', '_')}`;
+      for(const name of files) { const path=join(folder,name); try { entries.push({name:`licenses/${licenseDirectory}/${basename(name)}`,data:readFileSync(path),mode:0o644}); } catch { /* directories are not license files */ } }
     }
   }
   const out=resolve(option('out',join(root,'plugin-release'))); mkdirSync(out,{recursive:true});

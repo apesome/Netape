@@ -11,6 +11,7 @@ export const targets = {
   'x86_64-unknown-linux-gnu': { label: 'linux_x64', extensions: ['deb', 'AppImage'] },
   'aarch64-unknown-linux-gnu': { label: 'linux_arm64', extensions: ['deb', 'AppImage'] },
 };
+const pluginIds = ['ftp', 'smb'];
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -41,7 +42,7 @@ export function mergeCatalog(current, addition) {
   const merged = structuredClone(current);
   for (const plugin of addition.plugins) {
     const existing = merged.plugins.find(item => item.id === plugin.id);
-    if (plugin.id !== 'ftp' || !existing || existing.version !== plugin.version) throw new Error('Plugin version conflict');
+    if (!pluginIds.includes(plugin.id) || !existing || existing.version !== plugin.version) throw new Error('Plugin version conflict');
     for (const [target, artifact] of Object.entries(plugin.platforms)) {
       if (!targets[target]) throw new Error('Unexpected plugin platform');
       if (existing.platforms[target] && JSON.stringify(existing.platforms[target]) !== JSON.stringify(artifact)) throw new Error('Immutable plugin platform conflict');
@@ -49,6 +50,18 @@ export function mergeCatalog(current, addition) {
     }
   }
   return merged;
+}
+export function publishedPluginArtifact(artifact, name, assets) {
+  const archive = assets.find(asset => asset.name === name);
+  const checksum = assets.find(asset => asset.name === `${name}.sha256`);
+  if (!archive && !checksum) return null;
+  const sha256 = archive?.digest?.match(/^sha256:([a-f0-9]{64})$/)?.[1];
+  if (!sha256 || archive.state !== 'uploaded' || checksum?.state !== 'uploaded'
+    || !Number.isSafeInteger(archive.size) || archive.size <= 0
+    || checksum.digest !== `sha256:${digest(`${sha256}  ${name}\n`)}`) {
+    throw new Error(`Invalid published archive or checksum: ${name}`);
+  }
+  return { ...artifact, size: archive.size, sha256 };
 }
 function stage(target) {
   const config = targets[target];
@@ -83,6 +96,11 @@ async function publish() {
   const appTag = `v${version}`;
   const releaseInfo = tag => JSON.parse(gh(['api', `repos/${repository}/releases/tags/${tag}`]));
   const appRelease = releaseInfo(appTag);
+  const releases = new Map([[appTag, appRelease]]);
+  const getRelease = tag => {
+    if (!releases.has(tag)) releases.set(tag, releaseInfo(tag));
+    return releases.get(tag);
+  };
   const trust = read(join(root, 'config/plugin-market.json'));
   const readCatalogFile = async url => {
     const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
@@ -101,7 +119,7 @@ async function publish() {
   const privateKey = createPrivateKey(process.env.PLUGIN_CATALOG_PRIVATE_KEY || readFileSync(process.env.NETAPE_CATALOG_KEY_FILE || '', 'utf8'));
   if (createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex') !== publicHex) throw new Error('Signing key mismatch');
   let catalog = JSON.parse(catalogBytes);
-  for (const id of ['ftp', 'smb']) {
+  for (const id of pluginIds) {
     const expected = read(join(root, `crates/netape-${id}/plugin.json`)).version;
     const plugin = catalog.plugins.find(item => item.id === id);
     if (plugin?.version !== expected || !plugin?.platforms['x86_64-pc-windows-gnu']) {
@@ -121,23 +139,25 @@ async function publish() {
     uploads.push({ tag: appTag, path: provenance });
     const pluginsDirectory = join(directory, 'plugins');
     const partial = read(join(pluginsDirectory, 'index.json'));
+    if (partial.plugins.map(plugin => plugin.id).sort().join() !== pluginIds.join()) throw new Error('Missing or duplicate transfer plugin');
+    for (const plugin of partial.plugins) {
+      if (Object.keys(plugin.platforms).join() !== manifest.target) throw new Error('Plugin build target mismatch');
+      const artifact = plugin.platforms[manifest.target];
+      const tag = `plugin-${plugin.id}-v${plugin.version}`;
+      const name = `netape-${plugin.id}-${plugin.version}-${manifest.target}.tar.gz`;
+      const url = `https://github.com/${repository}/releases/download/${tag}/${name}`;
+      if (artifact.url !== url || artifact.archive !== 'tar.gz') throw new Error('Plugin archive mismatch');
+      const path = checkedFile(pluginsDirectory, { ...artifact, name });
+      if (readFileSync(`${path}.sha256`, 'utf8') !== `${artifact.sha256}  ${name}\n`) throw new Error('Plugin checksum sidecar mismatch');
+      const published = publishedPluginArtifact(artifact, name, getRelease(tag).assets);
+      if (published) plugin.platforms[manifest.target] = published;
+      else uploads.push({ tag, path }, { tag, path: `${path}.sha256` });
+    }
     catalog = mergeCatalog(catalog, partial);
-    const plugin = partial.plugins[0];
-    if (partial.plugins.length !== 1 || Object.keys(plugin.platforms).join() !== manifest.target) throw new Error('Plugin build target mismatch');
-    const artifact = plugin.platforms[manifest.target];
-    const tag = `plugin-${plugin.id}-v${plugin.version}`;
-    const prefix = `https://github.com/${repository}/releases/download/${tag}/`;
-    if (!artifact.url.startsWith(prefix)) throw new Error('Plugin URL mismatch');
-    const name = basename(new URL(artifact.url).pathname);
-    const path = checkedFile(pluginsDirectory, { name, ...artifact });
-    if (readFileSync(`${path}.sha256`, 'utf8') !== `${artifact.sha256}  ${name}\n`) throw new Error('Plugin checksum sidecar mismatch');
-    uploads.push({ tag, path }, { tag, path: `${path}.sha256` });
   }
   // Validate every immutable destination before performing the first upload.
-  const releases = new Map();
   for (const upload of uploads) {
-    if (!releases.has(upload.tag)) releases.set(upload.tag, releaseInfo(upload.tag));
-    const existing = releases.get(upload.tag).assets.find(item => item.name === basename(upload.path));
+    const existing = getRelease(upload.tag).assets.find(item => item.name === basename(upload.path));
     if (existing) {
       if (existing.digest !== `sha256:${digest(readFileSync(upload.path))}`) throw new Error(`Published asset differs: ${existing.name}`);
       upload.skip = true;
@@ -153,7 +173,7 @@ async function publish() {
   mkdirSync(site, { recursive: true });
   save(join(site, 'index.json'), catalog);
   save(join(site, 'index.json.sig'), { keyId: signature.keyId, signature: sign(null, readFileSync(join(site, 'index.json')), privateKey).toString('base64') });
-  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. macOS builds are not Developer ID signed or notarized. FTP is available on all published platforms; SMB remains Windows only. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
+  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. macOS builds are not Developer ID signed or notarized. FTP and SMB plugins are available on all published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
   const marker = '\n## macOS and Linux packages\n';
   const notes = join(output, 'unix-release-notes.md');
   writeFileSync(notes, appRelease.body.split(marker)[0] + section + `Platform package source: https://github.com/${repository}/tree/${commit}\n`);

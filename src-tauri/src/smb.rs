@@ -1,8 +1,6 @@
 //! SMB transfer proxy commands.
 //!
-//! These mirror the FTP plugin bridge but speak to the installed SMB plugin
-//! sidecar. The current plugin implementation uses Windows UNC paths plus the
-//! system SMB session (`net use`) for authentication.
+//! These mirror the FTP plugin bridge and speak to the installed SMB sidecar.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

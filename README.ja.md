@@ -25,7 +25,7 @@ Netape は [apesome](https://github.com/apesome) が開発するターミナル�
 | ツール | ノート、鍵管理、キーワード強調、サーバー情報 |
 | 外観 | ライト・ダークテーマ、複数レイアウト、中国語・英語・ドイツ語・日本語 |
 
-WSL と SMB は Windows 専用です。AI には利用するサービスの設定が必要です。残高や使用量の取得可否はプロバイダーに依存します。AI 画面の一部には英語のフォールバック表示があります。
+WSL は Windows 専用です。AI には利用するサービスの設定が必要です。残高や使用量の取得可否はプロバイダーに依存します。AI 画面の一部には英語のフォールバック表示があります。
 
 ## スクリーンショット
 
@@ -97,9 +97,9 @@ node --test tests/*.test.mjs
 
 ## プラグインと貢献
 
-署名付き HTTPS 一覧、環境別ダウンロード、進捗、キャンセル、検証付きインストールに対応しました。ローカルからの追加も利用できます。プラグインは `plugin.json` と JSON-RPC で通信する独立した実行ファイルで構成され、SMB は Windows 専用です。
+署名付き HTTPS 一覧、環境別ダウンロード、進捗、キャンセル、検証付きインストールに対応しました。ローカルからの追加も利用できます。プラグインは `plugin.json` と JSON-RPC で通信する独立した実行ファイルで構成されます。
 
-FTP は Windows x64、macOS Intel / Apple Silicon、Linux x64 / ARM64 に対応し、SMB は Windows x64 のみ対応します。[署名付き一覧](https://apesome.github.io/Netape/plugins/v1/index.json)から対応パッケージを自動選択します。[プラグイン公開手順](docs/plugin-distribution.md)と [GitHub リリース手順](docs/github-release.md)をご覧ください。同じリポジトリ内でプラグインごとにバージョン管理します。
+FTP は Windows x64、macOS Intel / Apple Silicon、Linux x64 / ARM64 に対応します。SMB 1.0.0 は macOS と Linux の SMB 2/3 に対応するため、クロスプラットフォーム SMB に対応した Netape が必要です。公開済みパッケージは[署名付き一覧](https://apesome.github.io/Netape/plugins/v1/index.json)を参照してください。[プラグイン公開手順](docs/plugin-distribution.md)と [GitHub リリース手順](docs/github-release.md)もご覧ください。
 
 [Issues](https://github.com/apesome/Netape/issues)には OS、アプリのバージョン、再現手順、機密情報を除いたログを添えてください。パスワードや秘密鍵は投稿しないでください。
 

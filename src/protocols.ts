@@ -157,7 +157,6 @@ export const PROTOCOLS: ProtocolDef[] = [
     showPassword: true,
     requiresPlugin: true,
     canTransfer: true,
-    platform: "windows",
   },
   // Serial will be exposed as an installable plugin, similar to FTP.
 ];
@@ -203,7 +202,7 @@ function _platformMatches(p: ProtocolDef): boolean {
 
 /**
  * Whether a plugin contributing the given protocol should be shown on the
- * current OS. Used to hide Windows-only transfer plugins (e.g. SMB) on macOS.
+ * current OS.
  * Unknown/undefined protocols are always shown.
  */
 export function pluginSupportedOnPlatform(protocol: string | undefined): boolean {

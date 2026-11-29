@@ -1936,6 +1936,8 @@ html, body, #root {
 .plugins-notice p { overflow-wrap: anywhere; margin: 6px 0 0; }
 .plugin-source { font-size: 0.68rem; font-weight: 400; color: var(--muted); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; }
 .plugin-download { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.plugin-card > .plugin-download { flex: 0 0 100%; box-sizing: border-box; }
+.plugin-card:has(> .plugin-download) { flex-wrap: wrap; }
 .plugin-download-label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 0.82rem; }
 .plugin-download progress { width: 100%; height: 5px; accent-color: var(--accent); }
 .plugins-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

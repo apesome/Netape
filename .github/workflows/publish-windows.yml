@@ -1,6 +1,8 @@
 name: Publish Windows release
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       publish:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -56,8 +58,9 @@ jobs:
           CATALOG_KEY: ${{ secrets.PLUGIN_CATALOG_PRIVATE_KEY }}
         run: |
           if (-not $env:CATALOG_KEY) { throw 'Configure PLUGIN_CATALOG_PRIVATE_KEY before publishing.' }
-          if ('${{ inputs.publish }}' -eq 'true') {
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -or '${{ inputs.publish }}' -eq 'true') {
             $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -cne "v$version") { throw "Tag must match v$version." }
             gh release view "v$version" --repo $env:GITHUB_REPOSITORY 2>$null
             if ($LASTEXITCODE -eq 0) { throw "v$version already exists. Increment app versions before publishing." }
           }
@@ -96,7 +99,7 @@ jobs:
             if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key }
           }
       - name: Publish immutable release assets
-        if: inputs.publish
+        if: github.ref_type == 'tag' || inputs.publish
         shell: pwsh
         run: node scripts/github-release.mjs --repository $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA
       - uses: actions/upload-artifact@v4
@@ -109,18 +112,18 @@ jobs:
             plugin-release/
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v3
-        if: inputs.publish
+        if: github.ref_type == 'tag' || inputs.publish
         with:
           path: plugin-release/site
       - uses: actions/upload-artifact@v4
-        if: inputs.publish
+        if: github.ref_type == 'tag' || inputs.publish
         with:
           name: signed-plugin-catalog
           path: plugin-release/site/plugins/v1/
           if-no-files-found: error
   deploy-catalog:
     needs: build
-    if: inputs.publish
+    if: github.ref_type == 'tag' || inputs.publish
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -132,3 +135,15 @@ jobs:
       - name: Deploy signed plugin catalog
         id: deployment
         uses: actions/deploy-pages@v4
+
+  publish-unix:
+    needs: deploy-catalog
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/publish-unix.yml
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    with:
+      publish: true
+    secrets: inherit

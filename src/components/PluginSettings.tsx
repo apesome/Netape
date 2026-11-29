@@ -113,6 +113,11 @@ export default function PluginSettings() {
   const visibleInstalled = installed.filter(item => pluginSupportedOnPlatform(item.protocol));
   const entries = market?.entries.filter(item => pluginSupportedOnPlatform(item.protocol)) ?? [];
   const percent = current ? pluginProgressPercent(current) : null;
+  const progress = current && (<div className="plugin-download" role="status" aria-live="polite">
+      <div className="plugin-download-label"><span>{current.id} · {t(`plugins.phase.${current.phase}`)}{percent !== null ? ` ${percent}%` : ""}</span>
+        <button className="btn-sm" disabled={cancelling || current.phase === "installing"} onClick={() => void cancel()}>{t(cancelling ? "plugins.cancelling" : "plugins.cancel")}</button></div>
+      {percent !== null && <progress max={100} value={percent} aria-label={t("plugins.phase.downloading")} />}
+    </div>);
   return <div className="plugins-panel">
     <div className="plugins-tabs">
       <button className={`plugins-tab${tab === "market" ? " active" : ""}`} onClick={() => setTab("market")}>{t("plugins.market")}</button>
@@ -141,14 +146,11 @@ export default function PluginSettings() {
             disabled={locked || !listening || !entry.compatible || (entry.installed && !entry.updateAvailable)} onClick={() => void install(entry)}>
             {entry.installed ? t(entry.updateAvailable ? "plugins.update" : "plugins.installedBadge") : t("plugins.install")}
           </button>
+          {current?.id === entry.id && progress}
         </div>)}
       </div>}
     </>}
-    {current && <div className="plugin-download" role="status" aria-live="polite">
-      <div className="plugin-download-label"><span>{current.id} · {t(`plugins.phase.${current.phase}`)}{percent !== null ? ` ${percent}%` : ""}</span>
-        <button className="btn-sm" disabled={cancelling || current.phase === "installing"} onClick={() => void cancel()}>{t(cancelling ? "plugins.cancelling" : "plugins.cancel")}</button></div>
-      {percent !== null && <progress max={100} value={percent} aria-label={t("plugins.phase.downloading")} />}
-    </div>}
+    {current && (tab !== "market" || !entries.some(entry => entry.id === current.id)) && progress}
     {tab === "installed" && (!visibleInstalled.length ? <div className="plugins-empty">{t("plugins.installedEmpty")}</div> : <div className="plugins-list">
       {visibleInstalled.map(entry => <div className="plugin-card" key={entry.id}><div className="plugin-meta">
         <span className="plugin-name">{entry.name}<span className="plugin-ver">v{entry.version}</span></span>

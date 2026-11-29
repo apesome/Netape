@@ -21,11 +21,11 @@ test('publishing tools package immutable target archives and sign exact index by
       run('pack','--id','ftp','--target',target,'--no-build','--binary',binary,'--notices',notices,'--out',out);
     }
     const indexPath=join(out,'index.json'), bytes=readFileSync(indexPath), index=JSON.parse(bytes);
-    assert.equal(index.plugins.length,1); assert.equal(index.plugins[0].version,'1.1.0');
+    assert.equal(index.plugins.length,1); assert.equal(index.plugins[0].version,'1.0.0');
     for(const [target,artifact]of Object.entries(index.plugins[0].platforms)) {
       const name=artifact.url.split('/').at(-1), file=readFileSync(join(out,name));
       assert.equal(artifact.size,file.length);assert.equal(artifact.sha256,createHash('sha256').update(file).digest('hex'));
-      assert.ok(artifact.url.includes('/plugin-ftp-v1.1.0/'));
+      assert.ok(artifact.url.includes('/plugin-ftp-v1.0.0/'));
       const unpacked=target.includes('windows')?file:gunzipSync(file);
       for(const expected of ['plugin.json','netape-ftp','licenses/Netape-AGPL-3.0.txt','dependency-MIT.txt']) assert.ok(unpacked.includes(Buffer.from(expected)),expected);
     }

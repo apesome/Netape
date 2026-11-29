@@ -27,7 +27,7 @@ Download from [the latest release](https://github.com/apesome/Netape/releases/la
 | Everyday tools | Rich-text notes, SSH key management, keyword highlighting and server information |
 | Personalization | Light/dark themes, multiple layouts, Chinese, English, German and Japanese interface options |
 
-WSL and SMB are Windows-specific. AI requires your own configured service. Balance and quota queries depend on the provider; some services do not offer them. Parts of the AI interface fall back to English outside Chinese.
+WSL is available on Windows. AI requires your own configured service. Balance and quota queries depend on the provider; some services do not offer them. Parts of the AI interface fall back to English outside Chinese.
 
 ## Screenshots
 
@@ -115,13 +115,13 @@ cargo +stable-x86_64-pc-windows-gnu run
 
 ## Plugins
 
-Plugins are separate executables with a `plugin.json` manifest, communicating over JSON-RPC on standard input/output. SFTP is built in; FTP and Windows SMB are separate plugin crates.
+Plugins are separate executables with a `plugin.json` manifest, communicating over JSON-RPC on standard input/output. SFTP is built in; FTP and SMB are separate plugin crates.
 
 The marketplace supports a **signed HTTPS catalog** and target-specific downloads, with progress, cancellation, integrity checks and staged installation. Local-folder installation remains available in **Settings → Plugins**. Plugins are installed under `~/.netape/plugins/<id>/`.
 
 For development, `NETAPE_PLUGIN_CATALOG` points to a local catalog with one subfolder per plugin. The app also looks for `plugins-dist/` beside its executable, then in the source tree. This folder is ignored by Git and is not automatically included in an installer.
 
-FTP packages cover Windows x64, macOS Intel/Apple Silicon and Linux x64/ARM64. SMB is Windows x64 only. The [signed catalog](https://apesome.github.io/Netape/plugins/v1/index.json) selects the matching package automatically. The [plugin guide](docs/plugin-distribution.md) explains signing and packaging; the [GitHub release guide](docs/github-release.md) covers manual and automated releases. FTP and SMB remain in this repository with independent versions.
+FTP packages cover Windows x64, macOS Intel/Apple Silicon and Linux x64/ARM64. SMB 1.0.0 adds SMB 2/3 support on macOS and Linux; it requires a Netape build with cross-platform SMB enabled. Check the [signed catalog](https://apesome.github.io/Netape/plugins/v1/index.json) for published packages. See the [plugin guide](docs/plugin-distribution.md) and [release guide](docs/github-release.md) for packaging details.
 
 ## Project layout
 
@@ -135,7 +135,7 @@ crates/
   netape-pty/              Local terminal abstraction
   netape-terminal/         Terminal core types
   netape-ftp/              FTP plugin executable
-  netape-smb/              Windows SMB plugin executable
+  netape-smb/              SMB plugin executable
 public/                    Icons and static assets
 tests/                     Frontend logic tests
 docs/                      Design notes, guides and screenshots
