@@ -33,19 +33,38 @@ WSL is available on Windows. AI requires your own configured service. Balance an
 
 These captures use the real application UI with fictional hosts and files. SSH output, AI responses and balance values are simulated for documentation; no live account or private infrastructure is shown. See [how to reproduce them](docs/screenshots/README.md).
 
-![Netape host management](docs/screenshots/en/overview.png)
+### Classic home
+
+![Classic home](docs/screenshots/en/overview.png)
+
 *Organize development and production connections in host groups.*
 
+### Split home
+
+![Split home](docs/screenshots/en/home-split.png)
+
+### Grid home
+
+![Grid home](docs/screenshots/en/home-grid.png)
+
+### Inside a grid folder
+
+![Inside a grid folder](docs/screenshots/en/home-grid-group.png)
+
 ![Terminal with the AI assistant](docs/screenshots/en/terminal-ai.png)
+
 *Share terminal context, understand output and review suggested commands.*
 
 ![Side-by-side file transfer](docs/screenshots/en/transfer.png)
+
 *Browse local files and remote SFTP directories in one workspace.*
 
 ![Netape About page](docs/screenshots/en/about.png)
+
 *Installed version, author and project links in Settings → About.*
 
 ![Plugin marketplace](docs/screenshots/en/plugins.png)
+
 *Browse available plugins, inspect versions and install compatible packages.*
 
 ### SSH tunnels and SOCKS5

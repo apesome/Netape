@@ -16,13 +16,21 @@ const wait = selector => page.waitForSelector(selector, { timeout: 10000 });
 for (const lang of globalThis.netapeCaptureLanguages ?? ["en", "zh_CN", "de", "ja"]) {
   const output = new URL(`./${lang}/`, import.meta.url);
   await mkdir(output, { recursive: true });
-  const shot = async (name, region = ".netape-app") => {
-    await wait(region);
+  const shot = async (name, dialogSelector) => {
+    await wait(dialogSelector ?? ".netape-app");
     await settled();
     const clip = await page.evaluate(selector => {
-      const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+      const { x, y, width, height } = document.querySelector(".netape-app").getBoundingClientRect();
+      if (selector) {
+        const dialog = document.querySelector(selector).getBoundingClientRect();
+        const dx = dialog.x + dialog.width / 2 - (x + width / 2);
+        const dy = dialog.y + dialog.height / 2 - (y + height / 2);
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+          throw new Error(`Dialog is off center by ${dx}px, ${dy}px: ${selector}`);
+        }
+      }
       return { x: Math.max(x, 0), y: Math.max(y, 0), width, height, scale: 1 };
-    }, region);
+    }, dialogSelector ?? null);
     const metrics = await page.cdp("Page.getLayoutMetrics");
     const zoom = metrics.cssVisualViewport.zoom ?? 1;
     const { data } = await page.cdp("Page.captureScreenshot", { format: "png", clip: {
@@ -35,6 +43,24 @@ for (const lang of globalThis.netapeCaptureLanguages ?? ["en", "zh_CN", "de", "j
   await page.goto(`http://127.0.0.1:1420/docs/screenshots/demo.html?lang=${lang}`);
   await wait('[data-host-order-id="web"]');
   await shot("overview");
+  for (const [layout, name, selector] of [
+    ["Fence", "home-split", '.sidebar [data-host-order-id="web"]'],
+    ["Grid", "home-grid", ".welcome-group-card"],
+  ]) {
+    await page.goto(`http://127.0.0.1:1420/docs/screenshots/demo.html?lang=${lang}&layout=${layout}`);
+    await wait(selector);
+    await shot(name);
+    if (layout === "Grid") {
+      await click('.welcome-group-card[data-host-order-id="production"]');
+      await wait('.welcome-host-card[data-host-order-id="bastion"]');
+      const hostCount = await page.evaluate(() => document.querySelectorAll(".welcome-host-card").length);
+      if (hostCount !== 12) throw new Error(`Expected 12 grid hosts, got ${hostCount}`);
+      await shot("home-grid-group");
+    }
+  }
+  if (globalThis.netapeCaptureHomeOnly) continue;
+  await page.goto(`http://127.0.0.1:1420/docs/screenshots/demo.html?lang=${lang}`);
+  await wait('[data-host-order-id="web"]');
   await page.dblclick('[data-host-order-id="web"]', { label: "Connect to demo host" });
   await wait(".xterm");
   await wait(".tab-status-dot--green");
@@ -76,7 +102,7 @@ for (const lang of globalThis.netapeCaptureLanguages ?? ["en", "zh_CN", "de", "j
   for (const [name, index] of [["about", 8], ["plugins", 7], ["keys", 5], ["highlight", 6]]) {
     await click(".settings-nav-item", index);
     await new Promise(resolve => setTimeout(resolve, 450));
-    await shot(name);
+    await shot(name, ".dialog-settings");
   }
   await click(".dialog-settings .dialog-x");
   await page.goto(`http://127.0.0.1:1420/docs/screenshots/demo.html?lang=${lang}`);
@@ -90,7 +116,7 @@ for (const lang of globalThis.netapeCaptureLanguages ?? ["en", "zh_CN", "de", "j
   await page.evaluate(() => [...document.querySelectorAll(".ctx-item")].at(-1).click());
   await wait(".host-nav-item");
   await page.evaluate(() => [...document.querySelectorAll(".host-nav-item")].find(el => /tunnel|隧道|トンネル/i.test(el.textContent)).click());
-  await shot("tunnels");
+  await shot("tunnels", ".dialog:has(.host-nav)");
 }
 
 console.log(fileURLToPath(new URL("./", import.meta.url)));

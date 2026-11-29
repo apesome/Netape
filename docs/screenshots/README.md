@@ -4,7 +4,10 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `overview.png` | 主机管理与分组 |
+| `overview.png` | 经典布局首页 |
+| `home-split.png` | 左右布局首页 |
+| `home-grid.png` | 网格布局首页 |
+| `home-grid-group.png` | 网格布局中的分组详情 |
 | `terminal-ai.png` | SSH 终端、上下文共享、AI 命令建议、模型与余额布局 |
 | `transfer.png` | 本地与远程 SFTP 双栏目录 |
 | `about.png` | 关于页、当前版本与检查更新 |

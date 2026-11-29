@@ -31,19 +31,38 @@ WSL は Windows 専用です。AI には利用するサービスの設定が必�
 
 実際の UI を、架空のホスト・ファイル・AI 応答・残高で撮影しています。接続や AI の動作をシミュレーションしたデモであり、実アカウントの情報は含みません。
 
-![ホスト管理](docs/screenshots/ja/overview.png)
+### クラシックホーム
+
+![クラシックホーム](docs/screenshots/ja/overview.png)
+
 *グループと検索で接続先を整理。*
 
+### 分割ホーム
+
+![分割ホーム](docs/screenshots/ja/home-split.png)
+
+### グリッドホーム
+
+![グリッドホーム](docs/screenshots/ja/home-grid.png)
+
+### グリッド内のフォルダー
+
+![グリッド内のフォルダー](docs/screenshots/ja/home-grid-group.png)
+
 ![ターミナルと AI](docs/screenshots/ja/terminal-ai.png)
+
 *出力を読み解き、次に使うコマンドを提案。*
 
 ![ファイル転送](docs/screenshots/ja/transfer.png)
+
 *ローカルとリモートのファイルを並べて操作。*
 
 ![バージョン情報](docs/screenshots/ja/about.png)
+
 *アプリのバージョン、作者、プロジェクトへのリンク。*
 
 ![プラグイン一覧](docs/screenshots/ja/plugins.png)
+
 *利用可能なプラグインとバージョンを確認し、対応パッケージを追加。*
 
 ### SSH トンネルと SOCKS5

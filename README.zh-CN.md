@@ -33,19 +33,38 @@ WSL 仅适用于 Windows。AI 需要自行配置服务；余额、额度查询�
 
 以下截图来自实际应用界面，使用虚构主机、目录和文件。SSH 输出、AI 回复及余额为文档演示数据，不涉及真实账户或内网环境。可参考[截图复现说明](docs/screenshots/README.md)更新图片。
 
-![Netape 主机管理](docs/screenshots/zh_CN/overview.png)
+### 经典首页
+
+![经典首页](docs/screenshots/zh_CN/overview.png)
+
 *通过分组整理开发与生产环境，集中查找和打开连接。*
 
+### 左右布局首页
+
+![左右布局首页](docs/screenshots/zh_CN/home-split.png)
+
+### 网格首页
+
+![网格首页](docs/screenshots/zh_CN/home-grid.png)
+
+### 网格布局的分组详情
+
+![网格布局的分组详情](docs/screenshots/zh_CN/home-grid-group.png)
+
 ![终端与 AI 助手](docs/screenshots/zh_CN/terminal-ai.png)
+
 *共享终端上下文、理解输出并获取命令建议，确认后再使用。*
 
 ![双栏文件传输](docs/screenshots/zh_CN/transfer.png)
+
 *本地与远程 SFTP 目录并排展示，文件浏览与传输集中处理。*
 
 ![关于页](docs/screenshots/zh_CN/about.png)
+
 *在「设置 → 关于」查看本机版本、作者及项目入口。*
 
 ![插件市场](docs/screenshots/zh_CN/plugins.png)
+
 *查看可用插件与版本，安装适用于当前平台的插件包。*
 
 ### SSH 隧道与 SOCKS5

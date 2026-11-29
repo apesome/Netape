@@ -3,7 +3,9 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 
-const lang = new URLSearchParams(location.search).get("lang") ?? "en";
+const params = new URLSearchParams(location.search);
+const lang = params.get("lang") ?? "en";
+const layout = params.get("layout");
 const locale = ({
   zh_CN: { production:"生产环境", development:"开发环境", web:"Web 服务器", api:"API 服务器", database:"数据库", staging:"预发布", sandbox:"沙盒", build:"构建节点", runbook:"部署手册", release:"发布核对清单", note:"检查服务健康状态，再逐步部署。", tunnel:"浏览器 SOCKS5" },
   en: { production:"Production", development:"Development", web:"Web server", api:"API server", database:"Database", staging:"Staging", sandbox:"Sandbox", build:"Build runner", runbook:"Deployment runbook", release:"Release checklist", note:"Check service health before a staged rollout.", tunnel:"Browser SOCKS5" },
@@ -11,7 +13,7 @@ const locale = ({
   ja: { production:"本番環境", development:"開発環境", web:"Web サーバー", api:"API サーバー", database:"データベース", staging:"ステージング", sandbox:"サンドボックス", build:"ビルドランナー", runbook:"デプロイ手順", release:"リリースチェックリスト", note:"段階的に展開する前にサービスの状態を確認します。", tunnel:"ブラウザー用 SOCKS5" },
 } as const)[lang as "zh_CN" | "en" | "de" | "ja"]!;
 const settings: Record<string, string> = {
-  "Setting.Appearance.language": lang, "Setting.Appearance.layout": "Screen",
+  "Setting.Appearance.language": lang, "Setting.Appearance.layout": layout === "Grid" || layout === "Fence" ? layout : "Screen",
   "Setting.Appearance.theme": "Dark", "Setting.Terminal.fontSize": "14",
   "tree.expanded": JSON.stringify(["__root__", "production", "development"]),
   "terminal.recentHosts": JSON.stringify(["web", "api", "staging"]),
@@ -36,6 +38,24 @@ const hosts = [
   makeHost("sandbox", locale.sandbox, "sandbox.example.com", "development"),
   makeHost("build", locale.build, "ci.example.com", "development"),
 ];
+if (layout === "Grid") {
+  const roles = [
+    ["edge", "Edge proxy", "边缘代理", "Edge-Proxy", "エッジプロキシ"],
+    ["cache", "Cache", "缓存", "Cache", "キャッシュ"],
+    ["queue", "Message queue", "消息队列", "Nachrichtenwarteschlange", "メッセージキュー"],
+    ["worker", "Background worker", "后台任务", "Worker", "バックグラウンド処理"],
+    ["metrics", "Metrics", "指标采集", "Metriken", "メトリクス"],
+    ["logs", "Log collector", "日志采集", "Logsammler", "ログ収集"],
+    ["backup", "Backup", "备份节点", "Backup", "バックアップ"],
+    ["storage", "Object storage", "对象存储", "Objektspeicher", "オブジェクトストレージ"],
+    ["bastion", "Bastion", "堡垒机", "Bastion", "踏み台サーバー"],
+  ];
+  const labelIndex = ({ en: 1, zh_CN: 2, de: 3, ja: 4 } as Record<string, number>)[lang] ?? 1;
+  for (const role of roles) {
+    const id = role[0];
+    hosts.push(makeHost(id, role[labelIndex], id + ".example.com", "production"));
+  }
+}
 const profile = { id: "demo", name: "DeepSeek", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", hasKey: true, providerId: "deepseek", editionId: "global", protocol: "openai" };
 const plugins = [
   { id: "ftp", name: "FTP", version: "1.1.0", kind: "transfer", protocol: "FTP", author: "apesome", description: "FTP file transfer", installed: true, installedVersion: "1.1.0" },

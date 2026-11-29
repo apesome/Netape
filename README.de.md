@@ -31,19 +31,38 @@ WSL ist Windows-spezifisch. KI benötigt einen eigenen Dienst; Guthaben- und Kon
 
 Die Bilder zeigen echte UI-Komponenten mit ausschließlich fiktiven Daten. SSH, Dateien, KI-Antworten und Guthaben sind simuliert; es werden keine echten Konten gezeigt.
 
-![Hostverwaltung](docs/screenshots/de/overview.png)
+### Klassische Startseite
+
+![Klassische Startseite](docs/screenshots/de/overview.png)
+
 *Hostgruppen und Verbindungsverwaltung.*
 
+### Geteilte Startseite
+
+![Geteilte Startseite](docs/screenshots/de/home-split.png)
+
+### Rasteransicht
+
+![Rasteransicht](docs/screenshots/de/home-grid.png)
+
+### Ordner im Raster
+
+![Ordner im Raster](docs/screenshots/de/home-grid-group.png)
+
 ![Terminal mit KI-Assistent](docs/screenshots/de/terminal-ai.png)
+
 *Terminalausgabe analysieren und passende Befehle vorschlagen lassen.*
 
 ![Dateiübertragung](docs/screenshots/de/transfer.png)
+
 *Lokale und entfernte Dateien nebeneinander.*
 
 ![Info-Seite](docs/screenshots/de/about.png)
+
 *Version, Autor und Projektlinks an einem Ort.*
 
 ![Plugin-Marktplatz](docs/screenshots/de/plugins.png)
+
 *Verfügbare Plugins, Versionen und Installation passender Pakete.*
 
 ### SSH-Tunnel und SOCKS5
