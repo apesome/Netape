@@ -56,6 +56,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ steps.catalog.outputs.id }}
+          merge-multiple: true
           path: site/plugins/v1
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
