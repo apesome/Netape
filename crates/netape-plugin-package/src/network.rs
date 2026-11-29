@@ -64,6 +64,51 @@ pub(crate) async fn bounded_response(response: reqwest::Response, limit: usize) 
 }
 
 pub async fn load_catalog(trust: &TrustConfig, cache_path: &Path) -> Result<CatalogLoad> {
+    load_catalog_inner(trust, cache_path)
+        .await
+        .map_err(LoadError::message)
+}
+
+/// Use the signed legacy catalog only if the primary index has not been published.
+pub async fn load_catalog_with_fallback(
+    trust: &TrustConfig,
+    cache_path: &Path,
+    fallback_url: &str,
+    fallback_cache: &Path,
+) -> Result<CatalogLoad> {
+    match load_catalog_inner(trust, cache_path).await {
+        Err(LoadError::IndexNotFound(_)) => {
+            let mut fallback = trust.clone();
+            fallback.index_url = fallback_url.to_owned();
+            load_catalog(&fallback, fallback_cache).await
+        }
+        result => result.map_err(LoadError::message),
+    }
+}
+
+enum LoadError {
+    IndexNotFound(String),
+    Other(String),
+}
+
+impl LoadError {
+    fn message(self) -> String {
+        match self {
+            Self::IndexNotFound(error) | Self::Other(error) => error,
+        }
+    }
+}
+
+impl From<String> for LoadError {
+    fn from(error: String) -> Self {
+        Self::Other(error)
+    }
+}
+
+async fn load_catalog_inner(
+    trust: &TrustConfig,
+    cache_path: &Path,
+) -> std::result::Result<CatalogLoad, LoadError> {
     validate_url(&trust.index_url, trust)?;
     let timestamp = now();
     let cached = std::fs::metadata(cache_path)
@@ -78,7 +123,7 @@ pub async fn load_catalog(trust: &TrustConfig, cache_path: &Path) -> Result<Cata
                     .map(|catalog| (cache, catalog))
             })
         });
-    let fetch: Result<CatalogLoad> = async {
+    let fetch: std::result::Result<CatalogLoad, LoadError> = async {
         let client = client(trust, 15)?;
         let mut request = client.get(&trust.index_url);
         if let Some((cache, _)) = &cached {
@@ -90,6 +135,12 @@ pub async fn load_catalog(trust: &TrustConfig, cache_path: &Path) -> Result<Cata
             .send()
             .await
             .map_err(|e| format!("Cannot fetch plugin catalog: {e}"))?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Err(LoadError::IndexNotFound(format!(
+                "Plugin catalog returned HTTP 404 ({})",
+                trust.index_url
+            )));
+        }
         if response.status() == StatusCode::NOT_MODIFIED {
             return cached
                 .as_ref()
@@ -98,7 +149,9 @@ pub async fn load_catalog(trust: &TrustConfig, cache_path: &Path) -> Result<Cata
                     from_cache: true,
                     warning: None,
                 })
-                .ok_or("Catalog returned 304 without a valid cache".into());
+                .ok_or_else(|| {
+                    LoadError::Other("Catalog returned 304 without a valid cache".into())
+                });
         }
         let etag = response
             .headers()
@@ -117,14 +170,14 @@ pub async fn load_catalog(trust: &TrustConfig, cache_path: &Path) -> Result<Cata
             4096,
         )
         .await?;
-        let signature: SignatureEnvelope =
-            serde_json::from_slice(&signature_bytes).map_err(|_| "Invalid signature envelope")?;
+        let signature: SignatureEnvelope = serde_json::from_slice(&signature_bytes)
+            .map_err(|_| "Invalid signature envelope".to_owned())?;
         let catalog = verify_catalog(&bytes, &signature, trust, timestamp)?;
         if cached
             .as_ref()
             .is_some_and(|(_, previous)| previous.generated_at > catalog.generated_at)
         {
-            return Err("Older plugin catalog rejected".into());
+            return Err(LoadError::Other("Older plugin catalog rejected".into()));
         }
         let cache = Cache {
             payload: STANDARD.encode(&bytes),
@@ -152,13 +205,14 @@ pub async fn load_catalog(trust: &TrustConfig, cache_path: &Path) -> Result<Cata
     .await;
     match fetch {
         Ok(value) => Ok(value),
-        Err(error) => cached
-            .map(|(_, catalog)| CatalogLoad {
+        Err(error) => match cached {
+            Some((_, catalog)) => Ok(CatalogLoad {
                 catalog,
                 from_cache: true,
-                warning: Some(error.clone()),
-            })
-            .ok_or(error),
+                warning: Some(error.message()),
+            }),
+            None => Err(error),
+        },
     }
 }
 

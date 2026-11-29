@@ -73,7 +73,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked -p netape-plugin-package
+          cargo test --locked -p netape-plugin-package -p netape-s3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run tauri -- build --target x86_64-pc-windows-gnu --bundles nsis,msi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -89,9 +89,11 @@ jobs:
             if ($LASTEXITCODE) { throw 'FTP packaging failed' }
             node scripts/plugin-release.mjs pack --id smb --target x86_64-pc-windows-gnu
             if ($LASTEXITCODE) { throw 'SMB packaging failed' }
+            node scripts/plugin-release.mjs pack --id s3 --target x86_64-pc-windows-gnu
+            if ($LASTEXITCODE) { throw 'S3 packaging failed' }
             node scripts/github-release.mjs --prepare --repository $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE) { throw 'Preparing immutable plugin assets failed' }
-            node scripts/plugin-release.mjs sign --key $key
+            node scripts/plugin-release.mjs sign --key $key --site plugin-release/site
             if ($LASTEXITCODE) { throw 'Catalog signing failed' }
             cargo run --locked -p netape-plugin-package --example verify_release -- config/plugin-market.json plugin-release x86_64-pc-windows-gnu
             if ($LASTEXITCODE) { throw 'Release verification failed' }
@@ -120,7 +122,7 @@ jobs:
         if: github.ref_type == 'tag' || inputs.publish
         with:
           name: signed-plugin-catalog-windows
-          path: plugin-release/site/plugins/v1/
+          path: plugin-release/site/plugins/
           if-no-files-found: error
   deploy-catalog:
     needs: build

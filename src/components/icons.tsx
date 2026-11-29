@@ -85,6 +85,13 @@ export const FtpFolderIcon = ({ size }: { size?: number }) => (
   </Svg>
 );
 
+export const S3Icon = ({ size }: { size?: number }) => (
+  <Svg size={size}>
+    <ellipse cx="12" cy="5.5" rx="7" ry="2.5" />
+    <path d="m5 5.5 2 13c.2 1.2 2.3 2 5 2s4.8-.8 5-2l2-13" />
+  </Svg>
+);
+
 /** SMB — a folder badge labelled "SMB". */
 export const SmbFolderIcon = ({ size }: { size?: number }) => (
   <Svg size={size}>

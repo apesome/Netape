@@ -22,7 +22,7 @@
 | --- | --- |
 | 终端会话 | 本地 Shell、SSH、Telnet、多标签页，以及 Windows 下的 WSL |
 | 主机管理 | 分组、搜索、树形与网格视图、代理、跳板机、SSH 隧道 |
-| 文件传输 | 内置 SFTP、本地与远程双栏浏览、传输任务列表；通过插件扩展 FTP 和 SMB |
+| 文件传输 | 内置 SFTP，支持双栏浏览和传输任务，可安装 FTP、SMB 和 S3 插件 |
 | AI 助手 | 接入 OpenAI / Anthropic 兼容服务、选择模型、共享终端选区或输出、会话历史、命令建议 |
 | 常用工具 | 富文本笔记、SSH 密钥管理、关键词高亮、服务器信息查看 |
 | 个性化 | 深浅色主题、多种布局，中文、英文、德文、日文界面选项 |
@@ -91,7 +91,7 @@ WSL 仅适用于 Windows。AI 需要自行配置服务；余额、额度查询�
 
 1. 从[发行页面](https://github.com/apesome/Netape/releases)获取已发布的安装包，或按下方说明从源码构建。
 2. 新建主机，填写地址、端口及认证方式，打开主机进入终端；也可新建本地终端。
-3. 打开「传输」浏览 SSH 主机文件。使用 FTP / SMB 前先安装对应协议插件。
+3. 打开「传输」浏览 SSH 主机文件。使用 FTP、SMB 或 S3 前先安装对应协议插件。
 4. 在「设置 → AI 助手」配置服务地址、API Key 和模型，再从终端工具栏打开助手。共享终端内容前请先检查上下文。
 5. 在「设置 → 外观 → 语言」切换应用语言；本文顶部链接用于切换 README 语言。
 
@@ -134,13 +134,13 @@ cargo +stable-x86_64-pc-windows-gnu run
 
 ## 插件扩展
 
-插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力；FTP 与 SMB 使用独立插件 crate。
+插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力。FTP、SMB 和 S3 由插件提供。
 
 插件市场已支持**签名 HTTPS 索引**与按平台下载，包含进度、取消、完整性校验和暂存安装。「设置 → 插件」中继续支持从本地目录安装，安装位置为 `~/.netape/plugins/<id>/`。
 
 开发时可通过 `NETAPE_PLUGIN_CATALOG` 指定本地插件目录，每个插件一个子目录。程序还会依次查找可执行文件旁和源码根目录中的 `plugins-dist/`。该目录被 Git 忽略，现有桌面打包配置也不会自动携带其内容。
 
-FTP 支持 Windows x64、macOS Intel / Apple Silicon 和 Linux x64 / ARM64。SMB 1.0.0 增加 macOS 和 Linux 上的 SMB 2/3 支持，需要启用跨平台 SMB 的 Netape 主程序。已发布的安装包以[签名索引](https://apesome.github.io/Netape/plugins/v1/index.json)为准。详见[插件发布指南](docs/plugin-distribution.md)和 [GitHub 打包发布指南](docs/github-release.md)。
+FTP 支持 Windows x64、macOS Intel / Apple Silicon 和 Linux x64 / ARM64。SMB 1.0.0 增加 macOS 和 Linux 上的 SMB 2/3 支持，需要启用跨平台 SMB 的 Netape 主程序。Netape 1.0.1 起可添加 [S3 连接](docs/s3-plugin.md)。已发布的安装包以[签名索引](https://apesome.github.io/Netape/plugins/v2/index.json)为准。详见[插件发布指南](docs/plugin-distribution.md)和 [GitHub 打包发布指南](docs/github-release.md)。
 
 ## 项目结构
 
@@ -155,6 +155,7 @@ crates/
   netape-terminal/         终端基础类型
   netape-ftp/              FTP 插件程序
   netape-smb/              SMB 插件程序
+  netape-s3/               S3 插件程序
 public/                    图标等静态资源
 tests/                     前端逻辑测试
 docs/                      设计说明、指南与功能截图

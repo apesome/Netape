@@ -267,7 +267,16 @@ export default function WelcomeTab({
 
   return (
     <>
-      <div className={`welcome-tab${showGrid ? " welcome-full" : ""}`}>
+      <div
+        className={`welcome-tab${showGrid ? " welcome-full" : ""}`}
+        onClick={showGrid ? (event) => {
+          if (Date.now() < suppressClickUntil.current) return;
+          const target = event.target;
+          if (target instanceof Element && !target.closest("button, input, .proto-prefix-drop")) {
+            setSelectedHostId(null);
+          }
+        } : undefined}
+      >
         {!showGrid && (
           <div className="welcome-banner-area">
             <img className="welcome-logo" src="/icon.png" alt="Netape" draggable={false} />
@@ -435,8 +444,15 @@ export default function WelcomeTab({
                           data-host-order-id={host.id}
                           onPointerDown={event => startReorder(event, host)}
                           onDragStart={event => event.preventDefault()}
-                          onClick={() => { if (Date.now() >= suppressClickUntil.current) setSelectedHostId(host.id); }}
-                          onDoubleClick={() => { if (Date.now() >= suppressClickUntil.current) onOpenHost(host); }}
+                          onClick={() => {
+                            if (Date.now() < suppressClickUntil.current) return;
+                            setSelectedHostId((selected) => selected === host.id ? null : host.id);
+                          }}
+                          onDoubleClick={() => {
+                            if (Date.now() < suppressClickUntil.current) return;
+                            setSelectedHostId(host.id);
+                            onOpenHost(host);
+                          }}
                           onKeyDown={event => {
                             if (event.key === "Enter" && !event.repeat) { event.preventDefault(); onOpenHost(host); }
                           }}

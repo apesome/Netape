@@ -20,8 +20,12 @@ test('publishing tools package immutable target archives and sign exact index by
     for(const target of ['x86_64-pc-windows-gnu','aarch64-apple-darwin']) {
       run('pack','--id','ftp','--target',target,'--no-build','--binary',binary,'--notices',notices,'--out',out);
     }
+    run('pack','--id','s3','--target','x86_64-pc-windows-gnu','--no-build','--binary',binary,'--notices',notices,'--out',out);
     const indexPath=join(out,'index.json'), bytes=readFileSync(indexPath), index=JSON.parse(bytes);
-    assert.equal(index.plugins.length,1); assert.equal(index.plugins[0].version,'1.0.0');
+    assert.equal(index.plugins.length,2); assert.equal(index.plugins[0].version,'1.0.0');
+    const s3=index.plugins.find(entry=>entry.id==='s3');
+    assert.equal(s3.minAppVersion,'1.0.1');
+    assert.ok(s3.platforms['x86_64-pc-windows-gnu'].url.includes('/plugin-s3-v1.0.0/'));
     for(const [target,artifact]of Object.entries(index.plugins[0].platforms)) {
       const name=artifact.url.split('/').at(-1), file=readFileSync(join(out,name));
       assert.equal(artifact.size,file.length);assert.equal(artifact.sha256,createHash('sha256').update(file).digest('hex'));
@@ -29,10 +33,18 @@ test('publishing tools package immutable target archives and sign exact index by
       const unpacked=target.includes('windows')?file:gunzipSync(file);
       for(const expected of ['plugin.json','netape-ftp','licenses/Netape-AGPL-3.0.txt','dependency-MIT.txt']) assert.ok(unpacked.includes(Buffer.from(expected)),expected);
     }
-    run('sign','--index',indexPath,'--key',key,'--trust',trust,'--key-id','test');
+    const site=join(temp,'site');
+    run('sign','--index',indexPath,'--key',key,'--trust',trust,'--key-id','test','--site',site);
     const envelope=JSON.parse(readFileSync(indexPath+'.sig','utf8'));
     assert.ok(verify(null,bytes,createPublicKey(readFileSync(key)),Buffer.from(envelope.signature,'base64')));
     assert.ok(!verify(null,Buffer.concat([bytes,Buffer.from(' ')]),createPublicKey(readFileSync(key)),Buffer.from(envelope.signature,'base64')));
+    for (const [version, ids] of [['v1',['ftp']], ['v2',['ftp','s3']]]) {
+      const path=join(site,'plugins',version,'index.json');
+      const catalog=readFileSync(path);
+      const signed=JSON.parse(readFileSync(path+'.sig'));
+      assert.deepEqual(JSON.parse(catalog).plugins.map(plugin=>plugin.id),ids);
+      assert.ok(verify(null,catalog,createPublicKey(readFileSync(key)),Buffer.from(signed.signature,'base64')));
+    }
     const duplicate=spawnSync(process.execPath,[script,'keygen','--key',key,'--trust',trust],{encoding:'utf8',windowsHide:true}); assert.notEqual(duplicate.status,0);assert.ok(existsSync(key));
   } finally { rmSync(temp,{recursive:true,force:true}); }
 });

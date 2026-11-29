@@ -226,9 +226,26 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
     if (!form.name.trim()) { setError(t("host.dialog.nameRequired")); return; }
     if (needsHost && !form.host.trim()) { setError(t("host.dialog.hostRequired")); return; }
     if (form.protocol === "SMB" && !extra("smbShare").trim()) { setError(t("host.dialog.shareRequired")); return; }
+    if (form.protocol === "S3") {
+      if (!extra("s3Bucket").trim() || !form.username.trim()
+        || ((isNew || extra("s3SessionToken")) && !form.authentication.password)) {
+        setError(t("host.dialog.s3.required"));
+        return;
+      }
+    }
     setSaving(true); setError("");
     try {
-      await invoke("host_save", { host: { ...form, updateDate: Date.now() } });
+      const host = { ...form, updateDate: Date.now() };
+      if (host.protocol === "S3") {
+        const { s3SessionToken = "", ...extras } = host.options.extras;
+        const secretAccessKey = host.authentication.password;
+        await invoke("s3_save_host", {
+          host: { ...host, authentication: { ...host.authentication, password: "" }, options: { ...host.options, extras } },
+          credentials: secretAccessKey ? { secretAccessKey, sessionToken: s3SessionToken } : null,
+        });
+      } else {
+        await invoke("host_save", { host });
+      }
       onSave();
     } catch (e) {
       setError(String(e));
@@ -240,6 +257,14 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
     const nextDef = getProtocol(p);
     const prevDef = getProtocol(form.protocol);
     const next: Host = { ...form, protocol: p };
+    if (p === "S3" || form.protocol === "S3") {
+      const extras = { ...form.options.extras };
+      for (const key of ["s3Bucket", "s3Region", "s3Addressing", "s3SessionToken", "s3Prefix"]) delete extras[key];
+      next.host = "";
+      next.username = "";
+      next.authentication = { type: "Password", password: "" };
+      next.options = { ...form.options, extras };
+    }
     if (nextDef && (form.port === 0 || form.port === prevDef?.defaultPort)) {
       next.port = nextDef.defaultPort;
     }
@@ -413,6 +438,35 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                   <label className="hf-lbl" htmlFor="hf-fpass">{t("host.dialog.password")}</label>
                   <PasswordField id="hf-fpass" value={form.authentication.password} disabled={readOnly}
                       onChange={value => setAuth("password", value)} placeholder={t("host.dialog.passwordPlaceholder")}/>
+                </>)}
+
+                {form.protocol === "S3" && (<>
+                  <label className="hf-lbl" htmlFor="hf-s3-endpoint">{t("host.dialog.s3.endpoint")}</label>
+                  <input id="hf-s3-endpoint" className="hf-ctrl" value={form.host}
+                    onChange={e => set("host", e.target.value)} placeholder={t("host.dialog.s3.endpointPlaceholder")} />
+                  <label className="hf-lbl" htmlFor="hf-s3-bucket">{t("host.dialog.s3.bucket")}</label>
+                  <input id="hf-s3-bucket" className="hf-ctrl" value={extra("s3Bucket")}
+                    onChange={e => setExtra("s3Bucket", e.target.value)} placeholder="my-bucket" />
+                  <label className="hf-lbl" htmlFor="hf-s3-region">{t("host.dialog.s3.region")}</label>
+                  <input id="hf-s3-region" className="hf-ctrl" value={extra("s3Region")}
+                    onChange={e => setExtra("s3Region", e.target.value)} placeholder="us-east-1" />
+                  <label className="hf-lbl" htmlFor="hf-s3-addressing">{t("host.dialog.s3.addressing")}</label>
+                  <CustomSelect id="hf-s3-addressing" className="hf-ctrl"
+                    value={extra("s3Addressing") || "auto"} onChange={value => setExtra("s3Addressing", value)}
+                    options={["auto", "path", "virtual"].map(value => ({ value, label: t(`host.dialog.s3.${value}`) }))} />
+                  <label className="hf-lbl" htmlFor="hf-s3-access-key">Access Key ID</label>
+                  <input id="hf-s3-access-key" className="hf-ctrl" value={form.username}
+                    onChange={e => set("username", e.target.value)} spellCheck={false} autoComplete="off" />
+                  <label className="hf-lbl" htmlFor="hf-s3-secret-key">Secret Access Key</label>
+                  <PasswordField id="hf-s3-secret-key" value={form.authentication.password} disabled={readOnly}
+                    onChange={value => setAuth("password", value)}
+                    placeholder={!isNew ? t("host.dialog.s3.keepSecret") : undefined} />
+                  <label className="hf-lbl" htmlFor="hf-s3-session-token">{t("host.dialog.s3.sessionToken")}</label>
+                  <PasswordField id="hf-s3-session-token" value={extra("s3SessionToken")} disabled={readOnly}
+                    onChange={value => setExtra("s3SessionToken", value)} />
+                  <label className="hf-lbl" htmlFor="hf-s3-prefix">{t("host.dialog.s3.prefix")}</label>
+                  <input id="hf-s3-prefix" className="hf-ctrl" value={extra("s3Prefix")}
+                    onChange={e => setExtra("s3Prefix", e.target.value)} placeholder="/" />
                 </>)}
 
                 {form.protocol === "SMB" && (<>

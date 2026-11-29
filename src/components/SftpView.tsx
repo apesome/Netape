@@ -4,9 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { Host, SftpSettings } from "../types";
-import { PROTOCOLS, useAvailableProtocols, isTransferProtocol } from "../protocols";
+import { PROTOCOLS, getProtocol, useAvailableProtocols, isTransferProtocol } from "../protocols";
 import { t as i18nT, useT } from "../i18n";
-import { FtpFolderIcon, SmbFolderIcon, SshIcon, InboxEmptyIcon } from "./icons";
+import { SshIcon, InboxEmptyIcon } from "./icons";
 import { toast } from "./Toast";
 import { ROOT_ID as TREE_ROOT, useTreeExpanded, toggleExpanded } from "../store/treeStore";
 import CustomSelect from "./CustomSelect";
@@ -414,7 +414,7 @@ interface FileEntry {
 // Transfer backend behind a remote pane tab. "sftp" is built-in; "ftp" is the
 // installable plugin. Commands/events are derived from this so the same UI
 // drives either backend (see rcmd/revt).
-type TransferProvider = "sftp" | "ftp" | "smb";
+type TransferProvider = "sftp" | "ftp" | "smb" | "s3";
 
 /** Remote command name for a provider, e.g. ("ftp","list_dir") → "ftp_list_dir". */
 const rcmd = (p: TransferProvider | undefined, op: string) => `${p ?? "sftp"}_${op}`;
@@ -790,11 +790,9 @@ function FilePane({
               data-tooltip={tab.path || paneTabLabel(tab)}>
               {tab.sftpId && (
                 <span className="sftp-tab-proto">
-                  {tab.provider === "ftp"
-                    ? <FtpFolderIcon size={12} />
-                    : tab.provider === "smb"
-                      ? <SmbFolderIcon size={12} />
-                      : <SshIcon size={12} />}
+                  {tab.provider && tab.provider !== "sftp"
+                    ? getProtocol(tab.provider)?.icon
+                    : <SshIcon size={12} />}
                 </span>
               )}
               <span className="sftp-tab-name">{paneTabLabel(tab)}</span>
@@ -1532,7 +1530,8 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
     connectingTabsRef.current.add(connectionKey);
     setConnectingByTab(previous => ({ ...previous, [connectionKey]: host.id }));
     const proto = host.protocol.toUpperCase();
-    const provider: TransferProvider = proto === "FTP" ? "ftp" : proto === "SMB" ? "smb" : "sftp";
+    const plan = getProtocol(proto)?.tab;
+    const provider: TransferProvider = plan?.kind === "transfer" ? plan.provider : "sftp";
     try {
       const { sftp_id: sftpId, home_dir: homeDir } = provider === "ftp"
         ? await invoke<{ sftp_id: string; home_dir: string }>("ftp_open_host", {
@@ -1558,6 +1557,8 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
                 defaultDir: host.options?.sftpDefaultDirectory || undefined,
               },
             })
+        : provider === "s3"
+          ? await invoke<{ sftp_id: string; home_dir: string }>("s3_open_host", { hostId: host.id })
         : await invoke<{ sftp_id: string; home_dir: string }>("sftp_open_host", {
             params: {
               host:        host.host,
@@ -1582,12 +1583,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
       sftpSessions.current.add(sftpId);
       await (async () => {
         const ref_ = { fn: null as UnlistenFn | null };
-        // SFTP emits sftp://status (disconnected); the FTP plugin emits ftp://exit.
-        const chan = provider === "ftp"
-          ? `ftp://exit/${sftpId}`
-          : provider === "smb"
-            ? `smb://exit/${sftpId}`
-            : `sftp://status/${sftpId}`;
+        const chan = revt(provider, provider === "sftp" ? "status" : "exit", sftpId);
         const ul = await listen<string>(chan, ev => {
           if (provider !== "sftp" || ev.payload === "disconnected") {
             setLeftTabs(prev  => prev.map(t  => t.sftpId  === sftpId ? { ...t, connected: false } : t));
@@ -1600,7 +1596,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
         sftpStatusUnlisten.current.set(sftpId, ul);
       })();
 
-      const startPath = host.options?.sftpDefaultDirectory || sftpSettings.defaultDir || homeDir;
+      const startPath = provider === "s3" ? homeDir : host.options?.sftpDefaultDirectory || sftpSettings.defaultDir || homeDir;
       const label     = host.name || host.host;
       const tab       = { ...makeTab(startPath, label, sftpId), provider, connected: true, hostId: host.id };
 
@@ -1961,7 +1957,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
         // For FTP: register event listeners BEFORE starting the transfer so that
         // progress/done events emitted immediately after the command is sent are
         // not lost (the listen() IPC is async and takes ~20ms to register).
-        if (!entry.isDir && (remoteProvider === "ftp" || remoteProvider === "smb")) {
+        if (!entry.isDir && remoteProvider !== "sftp") {
           const tid = crypto.randomUUID();
           await trackTransfer(tid, entry.name, direction, entry.path, destPath, refresh, false, remoteProvider);
           if (resolvedAction === "overwrite") applyAllRef.current.set(tid, "overwrite");
@@ -2044,7 +2040,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
       }
       try {
         const destPath = joinPath(destTab.path, s.name);
-        if (!s.isDir && (remoteProvider === "ftp" || remoteProvider === "smb")) {
+        if (!s.isDir && remoteProvider !== "sftp") {
           const tid = crypto.randomUUID();
           await trackTransfer(tid, s.name, "up", s.path, destPath, refresh, false, remoteProvider);
           invoke(rcmd(remoteProvider, "upload"), {
@@ -2197,15 +2193,16 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
 
   const handleRemoteCreateFile = async (tab: PaneTab, setTabs: React.Dispatch<React.SetStateAction<PaneTab[]>>) => {
     if (!tab.sftpId) return;
-    if (providerOf(tab.sftpId) !== "sftp") {
-      toast(i18nT("sftp.error.createFileUnsupported", { provider: providerUnsupportedLabel(providerOf(tab.sftpId)) }));
+    const provider = providerOf(tab.sftpId);
+    if (provider !== "sftp" && provider !== "s3") {
+      toast(i18nT("sftp.error.createFileUnsupported", { provider: providerUnsupportedLabel(provider) }));
       return;
     }
     setCtxMenu(null);
     const name = await showInput(i18nT("sftp.input.newFile"));
     if (!name?.trim()) return;
     try {
-      await invoke("sftp_create_file", { sftpId: tab.sftpId, path: joinPath(tab.path, name.trim()) });
+      await invoke(rcmd(provider, "create_file"), { sftpId: tab.sftpId, path: joinPath(tab.path, name.trim()) });
       loadDir(tab.id, tab.path, tab.sftpId, setTabs);
     } catch (err) { toast(i18nT("sftp.error.create", { error: String(err) })); }
   };
@@ -2285,12 +2282,12 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
           localCount++;
         } else if (!clip.srcSftpId && tab.sftpId) {
           const prov = providerOf(tab.sftpId);
-          if (prov === "ftp") {
+          if (prov !== "sftp") {
             const tid = crypto.randomUUID();
             await trackTransfer(tid, entry.name, "up", entry.path, dst, () => {
               loadDir(tab.id, tab.path, tab.sftpId, setTabs);
             }, false, prov);
-            invoke("ftp_upload", { sftpId: tab.sftpId, localPath: entry.path, remotePath: dst, transferId: tid })
+            invoke(rcmd(prov, "upload"), { sftpId: tab.sftpId, localPath: entry.path, remotePath: dst, transferId: tid })
               .catch(e => toast(i18nT("sftp.error.paste", { name: entry.name, error: String(e) })));
           } else {
             const tid = await invoke<string>(rcmd(prov, "upload"), {
@@ -2303,12 +2300,12 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
           }
         } else if (clip.srcSftpId && !tab.sftpId) {
           const prov = providerOf(clip.srcSftpId);
-          if (prov === "ftp") {
+          if (prov !== "sftp") {
             const tid = crypto.randomUUID();
             await trackTransfer(tid, entry.name, "down", entry.path, dst, () => {
               loadDir(tab.id, tab.path, tab.sftpId, setTabs);
             }, false, prov);
-            invoke("ftp_download", { sftpId: clip.srcSftpId, remotePath: entry.path, localPath: dst, transferId: tid })
+            invoke(rcmd(prov, "download"), { sftpId: clip.srcSftpId, remotePath: entry.path, localPath: dst, transferId: tid })
               .catch(e => toast(i18nT("sftp.error.paste", { name: entry.name, error: String(e) })));
           } else {
             const tid = await invoke<string>(rcmd(prov, "download"), {
@@ -2824,7 +2821,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
 
           {/* Rename / Delete / Permissions / Compress */}
           {ctxMenu.entries.length > 0 && <div className="ctx-divider"/>}
-          {ctxMenu.entries.length === 1 && (
+          {ctxMenu.entries.length === 1 && !(ctxTab.provider === "s3" && ctxMenu.entries[0].isDir) && (
             <div className="ctx-item" onClick={() => ctxTab.sftpId
               ? handleRemoteRename(ctxTab, ctxSetTabs, ctxMenu.entries[0])
               : handleLocalRename(ctxTab, ctxSetTabs, ctxMenu.entries[0])}>{i18nT("sftp.menu.rename")}</div>

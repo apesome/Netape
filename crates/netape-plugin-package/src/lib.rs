@@ -6,7 +6,7 @@ mod network;
 pub use archive::{extract_archive, verify_artifact};
 pub use catalog::*;
 pub use install::{commit_staged, copy_local, read_manifest, validate_package};
-pub use network::{download_artifact, load_catalog, CatalogLoad};
+pub use network::{download_artifact, load_catalog, load_catalog_with_fallback, CatalogLoad};
 
 pub const MAX_ARCHIVE: u64 = 128 * 1024 * 1024;
 pub const MAX_EXPANDED: u64 = 512 * 1024 * 1024;

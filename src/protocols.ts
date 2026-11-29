@@ -1,5 +1,5 @@
 import { createElement, useSyncExternalStore, type ReactNode } from "react";
-import { SshIcon, TelnetIcon, LocalIcon, WslIcon, FtpFolderIcon, SmbFolderIcon } from "./components/icons";
+import { SshIcon, TelnetIcon, LocalIcon, WslIcon, FtpFolderIcon, SmbFolderIcon, S3Icon } from "./components/icons";
 
 // Central protocol registry — the single source of truth for everything a
 // protocol contributes to the UI: how its host is opened/connected, which
@@ -27,7 +27,7 @@ export type SectionId =
 export type TabPlan =
   | { kind: "local" }
   | { kind: "ssh"; transport: "ssh" | "telnet" }
-  | { kind: "transfer"; provider: "ftp" | "smb" }
+  | { kind: "transfer"; provider: "ftp" | "smb" | "s3" }
   | { kind: "unsupported" };
 
 export interface ProtocolDef {
@@ -155,6 +155,21 @@ export const PROTOCOLS: ProtocolDef[] = [
     showAuth: false,
     showWslDistro: false,
     showPassword: true,
+    requiresPlugin: true,
+    canTransfer: true,
+  },
+  {
+    id: "S3",
+    label: "S3",
+    filterLabel: "S3",
+    icon: createElement(S3Icon),
+    defaultPort: 0,
+    tab: { kind: "transfer", provider: "s3" },
+    sections: ["general"],
+    needsHostField: false,
+    needsUsername: false,
+    showAuth: false,
+    showWslDistro: false,
     requiresPlugin: true,
     canTransfer: true,
   },

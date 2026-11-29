@@ -11,6 +11,7 @@ mod fonts_cmd;
 mod shells_cmd;
 mod ftp;
 mod smb;
+mod s3;
 mod highlight_cmd;
 mod hosts;
 mod keymgr_cmd;
@@ -329,6 +330,17 @@ pub fn run() {
             smb::smb_download_dir,
             smb::smb_upload,
             smb::smb_upload_dir,
+            s3::s3_save_host,
+            s3::s3_open_host,
+            s3::s3_list_dir,
+            s3::s3_stat,
+            s3::s3_mkdir,
+            s3::s3_create_file,
+            s3::s3_rename,
+            s3::s3_remove,
+            s3::s3_close,
+            s3::s3_download,
+            s3::s3_upload,
         ])
         .build(tauri::tauri_build_context!())
         .expect("error while building Netape")

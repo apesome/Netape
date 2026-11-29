@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { resolve, dirname, basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, createPublicKey, verify } from 'node:crypto';
@@ -77,6 +77,13 @@ if (!publicHex) throw new Error('Unknown catalog signing key');
 const key = createPublicKey({ key: Buffer.from(`302a300506032b6570032100${publicHex}`, 'hex'), format: 'der', type: 'spki' });
 if (!verify(null, readFileSync(indexPath), key, Buffer.from(signature.signature, 'base64'))) throw new Error('Invalid catalog signature');
 if (index.expiresAt * 1000 <= Date.now()) throw new Error('Catalog is expired');
+for (const version of ['v1', 'v2']) {
+  const path = join(output, 'site', 'plugins', version, 'index.json');
+  const envelope = read(`${path}.sig`);
+  const expected = version === 'v1' ? { ...index, plugins: index.plugins.filter(plugin => plugin.protocol !== 'S3') } : index;
+  if (envelope.keyId !== signature.keyId || !verify(null, readFileSync(path), key, Buffer.from(envelope.signature, 'base64'))
+      || JSON.stringify(read(path)) !== JSON.stringify(expected)) throw new Error(`Invalid staged ${version} catalog`);
+}
 
 const nsisDir = join(root, 'target/x86_64-pc-windows-gnu/release/bundle/nsis');
 const wixDir = join(root, 'target/x86_64-pc-windows-gnu/release/bundle/msi');
@@ -102,7 +109,7 @@ gh(['api', `repos/${repository}/commits/${target}`, '--jq', '.sha']);
 
 const plans = [];
 for (const entry of index.plugins) {
-  if (!['ftp', 'smb'].includes(entry.id) || manifest(entry.id).version !== entry.version) throw new Error('Plugin manifest version mismatch');
+  if (!['ftp', 's3', 'smb'].includes(entry.id) || manifest(entry.id).version !== entry.version) throw new Error('Plugin manifest version mismatch');
   const assets = [];
   for (const platform of Object.values(entry.platforms)) {
     const tag = `plugin-${entry.id}-v${entry.version}`;
@@ -135,12 +142,8 @@ for (const plan of plans) {
 }
 
 const notes = join(output, `${appTag}.md`);
-writeFileSync(notes, `## Netape ${pkg.version}\n\nWindows x64 installers (GNU target).\n\n- Local terminals, SSH and SFTP file transfers.\n- AI assistant with provider/model selection and usage/balance display.\n- Signed online FTP/SMB plugin downloads with progress and cancellation.\n- Chinese, English, German and Japanese interfaces.\n\nChoose the setup EXE for standard installation, or the MSI for Windows Installer deployment. Both packages have .sha256 checksums and are not Authenticode-signed. WebView2 Runtime is required.\n\nFTP/SMB are optional plugins available in separate releases and the in-app plugin market.\n\nSource and build instructions: https://github.com/${repository}/tree/${target}\nLicense: AGPL-3.0.\n`);
+writeFileSync(notes, `## Netape ${pkg.version}\n\nWindows x64 installers (GNU target).\n\n- Local terminals, SSH and SFTP file transfers.\n- AI assistant with provider/model selection and usage/balance display.\n- Signed online FTP, SMB and S3 plugin downloads with progress and cancellation.\n- Chinese, English, German and Japanese interfaces.\n\nChoose the setup EXE for standard installation, or the MSI for Windows Installer deployment. Both packages have .sha256 checksums and are not Authenticode-signed. WebView2 Runtime is required.\n\nFTP, SMB and S3 are optional plugins available in separate releases and the in-app plugin market.\n\nSource and build instructions: https://github.com/${repository}/tree/${target}\nLicense: AGPL-3.0.\n`);
 gh(['release', 'create', appTag, ...appAssets, '--repo', repository, '--target', target, '--title', `Netape ${pkg.version}`, '--notes-file', notes, '--latest']);
-const site = join(output, 'site/plugins/v1');
-mkdirSync(site, { recursive: true });
-copyFileSync(indexPath, join(site, 'index.json'));
-copyFileSync(`${indexPath}.sig`, join(site, 'index.json.sig'));
 writeFileSync(join(output, 'site/.nojekyll'), '');
 console.log(`Published https://github.com/${repository}/releases/tag/${appTag}`);
 console.log('Deploy plugin-release/site to GitHub Pages after the release download checks succeed.');

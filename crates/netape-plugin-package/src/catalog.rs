@@ -84,7 +84,7 @@ impl Manifest {
             || self.name.trim().is_empty()
             || self.name.len() > 128
             || self.kind != "transfer"
-            || !matches!(self.protocol.as_str(), "FTP" | "SMB")
+            || !matches!(self.protocol.as_str(), "FTP" | "SMB" | "S3")
             || self.plugin_api_version != 1
             || self.description.len() > 4096
             || self.author.len() > 256

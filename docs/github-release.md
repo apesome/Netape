@@ -1,6 +1,6 @@
 # GitHub 创建、打包与发布
 
-仓库：<https://github.com/apesome/Netape>。主程序、FTP、SMB 同仓库维护，独立版本发布。Windows 使用 x64 GNU；macOS 和 Linux 使用独立原生 runner 构建 x64、ARM64。CI 固定使用 Rust `1.95.0`，避免新版 Cargo 构建目录变化影响当前 Tauri 构建依赖；升级工具链时先运行仅构建验证。
+主程序和 FTP、SMB、S3 插件都在 [Netape 仓库](https://github.com/apesome/Netape)维护并独立发版。Windows 使用 x64 GNU。macOS 和 Linux 使用各自的原生 runner 构建 x64 和 ARM64。CI 使用 Rust `1.95.0`。
 
 应用从 `1.0.0` 开始发布，首个发行标签为 `v1.0.0`。安装包同时包含项目许可证和合并后的第三方许可文件。
 
@@ -57,11 +57,11 @@ Get-ChildItem target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe,
               target/x86_64-pc-windows-gnu/release/bundle/msi/*.msi
 ```
 
-工作流执行测试、构建 NSIS EXE 和 WiX MSI、打包 FTP/SMB、复用相同插件版本的已发布文件、签名并校验索引，再发布：
+工作流执行测试，构建 NSIS EXE 和 WiX MSI，打包 FTP、SMB 和 S3。对于已发布的插件版本，工作流复用原有文件。索引经过签名和校验后随应用发布。
 
 - 应用标签：`v<应用版本>`，包含安装器、SHA-256 与 GitHub 自动提供的对应源码。
-- 插件标签：`plugin-ftp-v<版本>`、`plugin-smb-v<版本>`，包含归档和 SHA-256。
-- GitHub Pages：`https://apesome.github.io/Netape/plugins/v1/index.json` 及 `.sig`，同时留存为该发布任务的 `signed-plugin-catalog` artifact。
+- 插件分别使用 `plugin-ftp-v<版本>`、`plugin-smb-v<版本>` 和 `plugin-s3-v<版本>` 标签，发行页包含归档和 SHA-256。
+- GitHub Pages 同时发布 `plugins/v1/` 和 `plugins/v2/` 的索引及签名。Netape 1.0.0 使用旧索引，新版使用含 S3 的索引。发布任务会同时留存两份索引。
 
 已有应用安装包、插件归档不会覆盖；相同名称必须具有相同 SHA-256。修改代码后发布新包时必须提升版本。首次补齐此前缺失的平台可使用下述追加流程。Release 标签对应原始源码提交；后补平台另外附带具体源码提交记录。构建产物还会保存在该次 Actions 的 artifacts 中，便于排查。
 
@@ -94,12 +94,13 @@ $env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
 npm ci
 node --test tests/*.test.mjs
 npm run build
-cargo test --locked -p netape-plugin-package
+cargo test --locked -p netape-plugin-package -p netape-s3
 npm run tauri -- build --target x86_64-pc-windows-gnu --bundles nsis,msi
 node scripts/plugin-release.mjs pack --id ftp --target x86_64-pc-windows-gnu
 node scripts/plugin-release.mjs pack --id smb --target x86_64-pc-windows-gnu
+node scripts/plugin-release.mjs pack --id s3 --target x86_64-pc-windows-gnu
 node scripts/github-release.mjs --prepare
-node scripts/plugin-release.mjs sign
+node scripts/plugin-release.mjs sign --site plugin-release/site
 cargo run --locked -p netape-plugin-package --example verify_release -- config/plugin-market.json plugin-release x86_64-pc-windows-gnu
 git push origin main
 node scripts/github-release.mjs

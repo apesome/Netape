@@ -29,7 +29,11 @@ pub fn host_move(id: String, parent_id: String, ids: Vec<String>, state: State<'
 
 #[tauri::command]
 pub fn host_remove(id: String, state: State<'_, AppState>) -> Result<(), String> {
-    HostManager::new(&state.store, &state.owner)
-        .remove(&id)
-        .map_err(|e| e.to_string())
+    let hosts = HostManager::new(&state.store, &state.owner);
+    let was_s3 = hosts.get(&id).map_err(|e| e.to_string())?.is_some_and(|host| host.protocol == "S3");
+    hosts.remove(&id).map_err(|e| e.to_string())?;
+    if was_s3 {
+        crate::s3::remove_credentials(&id);
+    }
+    Ok(())
 }

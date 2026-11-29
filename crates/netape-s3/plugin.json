@@ -1,0 +1,12 @@
+{
+  "id": "s3",
+  "name": "S3",
+  "version": "1.0.0",
+  "kind": "transfer",
+  "protocol": "S3",
+  "bin": "netape-s3",
+  "description": "AWS S3, MinIO and S3-compatible object storage",
+  "author": "apesome",
+  "capabilities": ["transfer"],
+  "pluginApiVersion": 1
+}

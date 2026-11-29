@@ -57,7 +57,7 @@ jobs:
         with:
           artifact-ids: ${{ steps.catalog.outputs.id }}
           merge-multiple: true
-          path: site/plugins/v1
+          path: site/plugins
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - run: touch site/.nojekyll
@@ -67,15 +67,17 @@ jobs:
           import {readFileSync} from 'node:fs';
           import {createPublicKey, verify} from 'node:crypto';
           const trust = JSON.parse(readFileSync('config/plugin-market.json', 'utf8'));
-          const bytes = readFileSync('site/plugins/v1/index.json');
-          const index = JSON.parse(bytes);
-          const signature = JSON.parse(readFileSync('site/plugins/v1/index.json.sig', 'utf8'));
-          const hex = trust.keys[signature.keyId];
-          if (!hex) throw new Error('Unknown signing key');
-          const key = createPublicKey({key:Buffer.from('302a300506032b6570032100'+hex,'hex'),format:'der',type:'spki'});
-          if (!verify(null,bytes,key,Buffer.from(signature.signature,'base64'))) throw new Error('Invalid signature');
-          if (index.schemaVersion !== 1 || index.expiresAt*1000 <= Date.now()) throw new Error('Invalid or expired catalog');
-          console.log('Verified signed release catalog');
+          for (const version of ['v1', 'v2']) {
+            const base = `site/plugins/${version}/index.json`;
+            const bytes = readFileSync(base);
+            const index = JSON.parse(bytes);
+            const signature = JSON.parse(readFileSync(`${base}.sig`, 'utf8'));
+            const hex = trust.keys[signature.keyId];
+            if (!hex) throw new Error('Unknown signing key');
+            const key = createPublicKey({key:Buffer.from('302a300506032b6570032100'+hex,'hex'),format:'der',type:'spki'});
+            if (!verify(null,bytes,key,Buffer.from(signature.signature,'base64'))) throw new Error(`Invalid ${version} signature`);
+            if (index.schemaVersion !== 1 || index.expiresAt*1000 <= Date.now()) throw new Error(`Invalid or expired ${version} catalog`);
+          }
           JS
       - uses: actions/upload-pages-artifact@v3
         with:

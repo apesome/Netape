@@ -64,7 +64,7 @@ jobs:
       - name: Test release tooling
         run: |
           node --test tests/*.test.mjs
-          cargo test --locked -p netape-plugin-package
+          cargo test --locked -p netape-plugin-package -p netape-s3
       - name: Build Linux installers
         if: runner.os == 'Linux'
         run: npm run tauri -- build --target '${{ matrix.target }}' --bundles '${{ matrix.bundles }}'
@@ -86,6 +86,7 @@ jobs:
         run: |
           node scripts/plugin-release.mjs pack --id ftp --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
           node scripts/plugin-release.mjs pack --id smb --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
+          node scripts/plugin-release.mjs pack --id s3 --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
       - name: Stage installers and checksums
         run: node scripts/unix-release.mjs stage '${{ matrix.target }}'
       - uses: actions/upload-artifact@v4
@@ -125,7 +126,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: signed-plugin-catalog
-          path: plugin-release/site/plugins/v1/
+          path: plugin-release/site/plugins/
           if-no-files-found: error
       - name: Deploy merged plugin catalog
         id: deployment

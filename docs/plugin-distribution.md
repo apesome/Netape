@@ -19,9 +19,9 @@
 | `src-tauri/src/plugin_market.rs` | 市场命令、下载任务、取消与进度事件 |
 | `src-tauri/src/plugin.rs` | 本地安装、插件发现与连接保护 |
 | `scripts/plugin-release.mjs` | 生成密钥、打包、计算摘要、生成并签名索引 |
-| `crates/netape-ftp/plugin.json`、`crates/netape-smb/plugin.json` | 随源码追踪的发布清单 |
+| `crates/netape-ftp/plugin.json`、`crates/netape-smb/plugin.json`、`crates/netape-s3/plugin.json` | 随源码追踪的发布清单 |
 
-默认索引：`https://apesome.github.io/Netape/plugins/v1/index.json`；签名文件在同地址追加 `.sig`。公开仓库与 Pages 已配置，后续通过 Actions 发布。市场合并在线条目、本地目录和已安装版本，显示来源、版本和兼容状态，不向低版本提供“更新”。在线失败时明确提示，并使用仍在有效期内、验签通过的缓存。
+Netape 1.0.1 起使用 `https://apesome.github.io/Netape/plugins/v2/index.json`，1.0.0 使用 `plugins/v1/index.json`。签名文件在同地址追加 `.sig`。市场合并在线条目、本地目录和已安装版本，显示来源、版本和兼容状态，不向低版本提供“更新”。在线失败时明确提示，并使用仍在有效期内、验签通过的缓存。
 
 本地目录查找顺序仍为 `NETAPE_PLUGIN_CATALOG` → 可执行文件旁 `plugins-dist/` → 源码根目录 `plugins-dist/`。安装位置：`~/.netape/plugins/<id>/`。SFTP 内置；FTP 和 SMB 通过插件提供。SMB 在 Windows 上使用系统 SMB 客户端，在 macOS 和 Linux 上直接连接 SMB 2/3 共享，无需系统挂载或安装 Samba 客户端。Netape `1.0.0` 的非 Windows 界面仍隐藏 SMB，需升级主程序。
 
@@ -44,7 +44,8 @@ node scripts/plugin-release.mjs keygen
 ```powershell
 node scripts/plugin-release.mjs pack --id ftp --target x86_64-pc-windows-msvc
 node scripts/plugin-release.mjs pack --id smb --target x86_64-pc-windows-msvc
-node scripts/plugin-release.mjs sign
+node scripts/plugin-release.mjs pack --id s3 --target x86_64-pc-windows-msvc
+node scripts/plugin-release.mjs sign --site plugin-release/site
 ```
 
 输出到被 Git 忽略的 `plugin-release/`。Windows 使用 ZIP，Linux/macOS 使用 tar.gz。包根目录包含 `plugin.json`、可执行程序、AGPL 许可及从 Cargo 依赖目录收集的许可证。`--notices DIR` 可提供整理好的第三方许可；发布者仍需确认依赖许可、对应源码齐全，不应以空目录绕过要求。
@@ -81,7 +82,7 @@ cargo run -p netape-plugin-package --example verify_online -- config/plugin-mark
 1. 在目标平台测试插件连接、浏览、传输、关闭。安装器测试不代替真实协议测试。
 2. 创建 `plugin-ftp-v1.0.0`、`plugin-smb-v1.0.0` 等 Release，上传对应平台归档和 `.sha256`。同时提供匹配版本的完整对应源码与构建说明，满足 AGPL 要求。仅发布实际验证的目标。
 3. 从 Release 下载回读，确认大小、摘要与索引一致。
-4. 最后将 `index.json`、`index.json.sig` 在同一次静态部署中发布到 Pages 的 `plugins/v1/`。暂时不匹配时客户端只回退到有效旧缓存。
+4. 将 `plugins/v1/` 和 `plugins/v2/` 的索引和签名在同一次静态部署中发布到 Pages。
 5. 主程序「设置 → 插件 → 刷新」，验证下载、取消、安装、更新与卸载。
 
 仓库创建、Windows 打包、不可变 Release 与 Pages 部署流程见 [GitHub 发布指南](github-release.md)。无需独立后台；手动触发的 Actions 工作流使用插件独立标签与签名密钥，并在上传发行包后部署索引。

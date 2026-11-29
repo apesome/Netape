@@ -1,8 +1,9 @@
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, verify } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { writePluginCatalogs } from './write-plugin-catalogs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const targets = {
@@ -11,7 +12,7 @@ export const targets = {
   'x86_64-unknown-linux-gnu': { label: 'linux_x64', extensions: ['deb', 'AppImage'] },
   'aarch64-unknown-linux-gnu': { label: 'linux_arm64', extensions: ['deb', 'AppImage'] },
 };
-const pluginIds = ['ftp', 'smb'];
+const pluginIds = ['ftp', 's3', 'smb'];
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -169,11 +170,8 @@ async function publish() {
   }
   catalog.generatedAt = Math.floor(Date.now() / 1000);
   catalog.expiresAt = catalog.generatedAt + 60 * 86400;
-  const site = join(output, 'site/plugins/v1');
-  mkdirSync(site, { recursive: true });
-  save(join(site, 'index.json'), catalog);
-  save(join(site, 'index.json.sig'), { keyId: signature.keyId, signature: sign(null, readFileSync(join(site, 'index.json')), privateKey).toString('base64') });
-  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. macOS builds are not Developer ID signed or notarized. FTP and SMB plugins are available on all published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
+  writePluginCatalogs(join(output, 'site'), catalog, privateKey, signature.keyId);
+  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. macOS builds are not Developer ID signed or notarized. FTP, SMB and S3 plugin packages are available for the published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
   const marker = '\n## macOS and Linux packages\n';
   const notes = join(output, 'unix-release-notes.md');
   writeFileSync(notes, appRelease.body.split(marker)[0] + section + `Platform package source: https://github.com/${repository}/tree/${commit}\n`);
