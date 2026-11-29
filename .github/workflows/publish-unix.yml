@@ -60,8 +60,23 @@ jobs:
         run: |
           node --test tests/*.test.mjs
           cargo test --locked -p netape-plugin-package
-      - name: Build native installer
+      - name: Build Linux installers
+        if: runner.os == 'Linux'
         run: npm run tauri -- build --target '${{ matrix.target }}' --bundles '${{ matrix.bundles }}'
+      - name: Build macOS application and disk image
+        if: runner.os == 'macOS'
+        env:
+          NETAPE_TARGET: ${{ matrix.target }}
+        run: |
+          npm run tauri -- build --target "$NETAPE_TARGET" --bundles app
+          bundle="target/$NETAPE_TARGET/release/bundle"
+          staging="$(mktemp -d "$RUNNER_TEMP/netape-dmg.XXXXXX")"
+          ditto "$bundle/macos/Netape.app" "$staging/Netape.app"
+          ln -s /Applications "$staging/Applications"
+          mkdir -p "$bundle/dmg"
+          image="$bundle/dmg/Netape.dmg"
+          hdiutil create -ov -volname Netape -srcfolder "$staging" -format UDZO "$image"
+          hdiutil verify "$image"
       - name: Package FTP plugin
         run: node scripts/plugin-release.mjs pack --id ftp --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
       - name: Stage installers and checksums
