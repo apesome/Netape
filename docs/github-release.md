@@ -105,6 +105,6 @@ git push origin main
 node scripts/github-release.mjs
 ```
 
-本地发布后，将脚本生成的 `plugin-release/site` 部署到 Pages。完整发布工作流会自动部署。需要重部署时，运行 **Actions → Deploy published plugin catalog** 并填写对应 Windows 或 Unix 发布任务的 run ID，工作流将下载留存的签名目录并验签后重新部署。签名索引默认 60 天有效，到期前重新生成并签名。
+本地发布后，将脚本生成的 `plugin-release/site` 部署到 Pages。完整发布工作流会自动部署。需要重部署时，运行 **Actions → Deploy published plugin catalog** 并填写对应 Windows 或 Unix 发布任务的 run ID，工作流优先选择合并后的签名目录，未生成时选用 Windows 目录。也可填写 artifact ID 指定签名目录。工作流验签后部署。签名索引默认 60 天有效，到期前重新生成并签名。
 
 脚本支持 `--repository owner/repo`、`--target <完整提交 SHA>`、`--installer <EXE 路径>`、`--msi <MSI 路径>`、`--out <插件输出目录>`。发布前确认远程源码已包含本次更改。

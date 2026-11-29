@@ -4,7 +4,7 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.md">English</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a></p>
 <p align="center"><a href="https://github.com/apesome/Netape/releases">发行版本</a> · <a href="https://github.com/apesome/Netape/issues">问题反馈</a> · <a href="docs/plugin-distribution.md">插件分发方案</a></p>
 
-**Netape** 是由 [apesome](https://github.com/apesome) 开发的终端与 SSH 客户端，使用 Rust、Tauri 2、React 和 TypeScript 构建。在一个桌面工作区里完成服务器连接、文件管理和 AI 辅助排查。
+**Netape** 是由 [apesome](https://github.com/apesome) 开发的终端与 SSH 客户端。在一个桌面工作区里完成服务器连接、文件管理和 AI 辅助排查。
 
 项目正在持续开发，面向 Windows、macOS 和 Linux。安装包与架构支持以实际发行版本为准；可在[发行页面](https://github.com/apesome/Netape/releases)查看，尚无对应安装包时可从源码构建。
 

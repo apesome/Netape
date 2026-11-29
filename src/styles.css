@@ -3844,7 +3844,6 @@ input[type="number"].hf-ctrl {
 .about-update-button { padding:4px 7px; font:inherit; color:var(--accent); background:var(--hover-soft); border:1px solid var(--border); border-radius:5px; cursor:pointer; }
 .about-update-button:hover:not(:disabled) { border-color:var(--accent); }
 .about-update-button:disabled { opacity:.5; cursor:default; }
-.about-footer { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 18px; padding-top:15px; border-top:1px solid var(--border); font-size:10px; color:var(--muted); line-height:1.7; }
 
 /* ================================================================
    Window controls (decorations: false custom titlebar)

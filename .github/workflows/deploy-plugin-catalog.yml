@@ -4,8 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Windows or Unix publish run containing the signed-plugin-catalog artifact
+        description: Publish run containing the signed catalog artifacts
         required: true
+        type: string
+      artifact_id:
+        description: Optional signed catalog artifact ID. Defaults to the merged catalog if available.
+        required: false
         type: string
 
 permissions:
@@ -30,10 +34,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Select signed catalog artifact
+        id: catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then exit 1; fi
+          catalog_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --paginate --jq '.artifacts[] | select(.expired == false) | select(.name == "signed-plugin-catalog" or .name == "signed-plugin-catalog-windows") | [.id, .name] | @tsv' |
+            awk -v requested="$ARTIFACT_ID" 'requested != "" && $1 == requested { print $1; found=1; exit }
+              requested == "" && $2 == "signed-plugin-catalog" && $1 > merged { merged=$1 }
+              requested == "" && $2 == "signed-plugin-catalog-windows" && $1 > windows { windows=$1 }
+              END { if (!found && requested == "") { if (merged) print merged; else if (windows) print windows } }')
+          if [[ ! "$catalog_id" =~ ^[0-9]+$ ]]; then
+            echo "Signed catalog artifact not found" >&2
+            exit 1
+          fi
+          echo "id=$catalog_id" >> "$GITHUB_OUTPUT"
       - name: Download signed catalog from the publishing run
         uses: actions/download-artifact@v4
         with:
-          name: signed-plugin-catalog
+          artifact-ids: ${{ steps.catalog.outputs.id }}
           path: site/plugins/v1
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}

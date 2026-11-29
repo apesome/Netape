@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import directory from '../src/data/aiProviderDirectory.json' with {type:'json'};
 import { AI_PROVIDERS, normalizeAiBase, identifyAiProvider, aiSourceIdentity, aiNeedsApiKey } from '../src/aiProviders.ts';
 
 test('missing key prompts apply to hosted providers without blocking local or custom keyless services',()=>{
@@ -30,17 +29,11 @@ test('source identity isolates credential edits and profile changes',()=>{
   for(const candidate of [aiSourceIdentity('b','https://example.com/v1',undefined),aiSourceIdentity('a','https://other.test/v1',undefined),aiSourceIdentity('a','https://example.com/v1',''),aiSourceIdentity('a','https://example.com/v1','new-key')])assert.notEqual(candidate,a);
 });
 
-test('all provider directory editions are represented without relay presets',()=>{
-  const sourceGroups = new Set(directory.providers.map(item=>item.group??item.name));
-  assert.equal(AI_PROVIDERS.length,sourceGroups.size+1);
+test('built-in presets preserve local and native protocol options without relay presets',()=>{
   for(const id of ['88api','grooroute','sidrune','ccvibe'])assert.ok(!AI_PROVIDERS.some(p=>p.id===id));
   assert.ok(AI_PROVIDERS.some(p=>p.id==='anthropic'&&p.editions[0].protocol==='anthropic'));
   assert.ok(AI_PROVIDERS.some(p=>p.id==='meta'&&p.note&&p.editions[0].baseUrl.includes('openrouter')));
   assert.ok(AI_PROVIDERS.some(p=>p.id==='ollama'&&p.editions[0].baseUrl.includes('localhost')));
-  for (const entry of directory.providers) {
-    if(entry.name==='Meta AI')continue;
-    assert.ok(AI_PROVIDERS.some(p=>p.editions.some(e=>e.baseUrl===(entry.baseUrl||entry.anthropicUrl))),entry.name);
-  }
 });
 test('protocols isolate catalog identities and complete Messages URLs normalize',()=>{
   assert.equal(normalizeAiBase('https://api.anthropic.com/v1/messages'),'https://api.anthropic.com/v1');

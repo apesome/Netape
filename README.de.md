@@ -4,7 +4,7 @@
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <strong>Deutsch</strong> · <a href="README.ja.md">日本語</a></p>
 <p align="center"><a href="https://github.com/apesome/Netape/releases">Releases</a> · <a href="https://github.com/apesome/Netape/issues">Fehler melden</a> · <a href="docs/plugin-distribution.md">Plugin-Verteilung</a></p>
 
-Netape ist ein Terminal- und SSH-Client von [apesome](https://github.com/apesome), entwickelt mit Rust, Tauri 2, React und TypeScript. Die Anwendung wird aktiv entwickelt; Windows, macOS und Linux sind die Zielplattformen. Verfügbare Installationspakete richten sich nach dem jeweiligen Release.
+Netape ist ein Terminal- und SSH-Client von [apesome](https://github.com/apesome). Die Anwendung wird aktiv entwickelt; Windows, macOS und Linux sind die Zielplattformen. Verfügbare Installationspakete richten sich nach dem jeweiligen Release.
 
 | Plattform | Architektur | Paket |
 | --- | --- | --- |

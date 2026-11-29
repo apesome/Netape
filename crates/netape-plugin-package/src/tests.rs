@@ -92,7 +92,7 @@ fn unsafe_paths_urls_identifiers_and_manifests_are_rejected() {
     for id in ["../ftp", "FTP", "", "con", "a/b", ".staging", "aux"] {
         assert!(validate_id(id).is_err(), "{id}");
     }
-    for path in ["plugin.json", "licenses/EchoBird-MIT.txt", "netape-ftp.exe"] {
+    for path in ["plugin.json", "licenses/THIRD_PARTY_NOTICES.txt", "netape-ftp.exe"] {
         validate_relative(path).unwrap();
     }
     let (_, _, trust) = signed_catalog();

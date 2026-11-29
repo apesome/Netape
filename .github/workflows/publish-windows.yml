@@ -114,11 +114,12 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         if: github.ref_type == 'tag' || inputs.publish
         with:
+          name: github-pages-windows
           path: plugin-release/site
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag' || inputs.publish
         with:
-          name: signed-plugin-catalog
+          name: signed-plugin-catalog-windows
           path: plugin-release/site/plugins/v1/
           if-no-files-found: error
   deploy-catalog:
@@ -135,6 +136,8 @@ jobs:
       - name: Deploy signed plugin catalog
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-windows
 
   publish-unix:
     needs: deploy-catalog

@@ -4,7 +4,7 @@
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="README.md">English</a> · <a href="README.de.md">Deutsch</a> · <strong>日本語</strong></p>
 <p align="center"><a href="https://github.com/apesome/Netape/releases">リリース</a> · <a href="https://github.com/apesome/Netape/issues">不具合報告</a> · <a href="docs/plugin-distribution.md">プラグイン配布</a></p>
 
-Netape は [apesome](https://github.com/apesome) が開発するターミナル・SSH クライアントです。Rust、Tauri 2、React、TypeScript を採用し、Windows・macOS・Linux を対象に開発しています。現在は開発段階のため、インストーラーの提供状況は各リリースをご確認ください。
+Netape は [apesome](https://github.com/apesome) が開発するターミナル・SSH クライアントです。Windows・macOS・Linux を対象に開発しています。現在は開発段階のため、インストーラーの提供状況は各リリースをご確認ください。
 
 | OS | アーキテクチャ | パッケージ |
 | --- | --- | --- |

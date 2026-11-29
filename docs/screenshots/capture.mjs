@@ -31,7 +31,7 @@ for (const lang of globalThis.netapeCaptureLanguages ?? ["en", "zh_CN", "de", "j
     await writeFile(new URL(`${name}.png`, output), Buffer.from(data, "base64"));
     console.log(lang, name);
   };
-  await page.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await page.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false });
   await page.goto(`http://127.0.0.1:1420/docs/screenshots/demo.html?lang=${lang}`);
   await wait('[data-host-order-id="web"]');
   await shot("overview");
@@ -76,7 +76,7 @@ for (const lang of globalThis.netapeCaptureLanguages ?? ["en", "zh_CN", "de", "j
   for (const [name, index] of [["about", 8], ["plugins", 7], ["keys", 5], ["highlight", 6]]) {
     await click(".settings-nav-item", index);
     await new Promise(resolve => setTimeout(resolve, 450));
-    await shot(name, ".dialog-settings");
+    await shot(name);
   }
   await click(".dialog-settings .dialog-x");
   await page.goto(`http://127.0.0.1:1420/docs/screenshots/demo.html?lang=${lang}`);
@@ -90,7 +90,7 @@ for (const lang of globalThis.netapeCaptureLanguages ?? ["en", "zh_CN", "de", "j
   await page.evaluate(() => [...document.querySelectorAll(".ctx-item")].at(-1).click());
   await wait(".host-nav-item");
   await page.evaluate(() => [...document.querySelectorAll(".host-nav-item")].find(el => /tunnel|隧道|トンネル/i.test(el.textContent)).click());
-  await shot("tunnels", ".dialog:has(.host-nav)");
+  await shot("tunnels");
 }
 
 console.log(fileURLToPath(new URL("./", import.meta.url)));

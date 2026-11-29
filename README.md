@@ -4,7 +4,7 @@
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · <strong>English</strong> · <a href="README.de.md">Deutsch</a> · <a href="README.ja.md">日本語</a></p>
 <p align="center"><a href="https://github.com/apesome/Netape/releases">Releases</a> · <a href="https://github.com/apesome/Netape/issues">Report an issue</a> · <a href="docs/plugin-distribution.md">Plugin distribution</a></p>
 
-**Netape** is a terminal and SSH client by [apesome](https://github.com/apesome), built with Rust, Tauri 2, React, and TypeScript. Connect to servers, manage files, and work through terminal output with an AI assistant without leaving your session.
+**Netape** is a terminal and SSH client by [apesome](https://github.com/apesome). Connect to servers, manage files, and work through terminal output with an AI assistant without leaving your session.
 
 Netape is under active development. Windows, macOS, and Linux are target platforms; installers and supported architectures depend on the release. Check [Releases](https://github.com/apesome/Netape/releases) for published packages, or build from source.
 
@@ -126,7 +126,7 @@ FTP packages cover Windows x64, macOS Intel/Apple Silicon and Linux x64/ARM64. S
 ## Project layout
 
 ```text
-src/                       React UI, terminals, AI and translations
+src/                       Desktop UI, terminals, AI and translations
 src-tauri/                 Desktop commands and native integrations
 crates/
   netape-domain/           Domain models and managers

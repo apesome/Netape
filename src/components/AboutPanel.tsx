@@ -54,6 +54,5 @@ export default function AboutPanel() {
       {github?.stars != null && <div><dt>GitHub Stars</dt><dd>☆ {github.stars.toLocaleString()}</dd></div>}
     </dl>
     <div className="about-links">{(["source", "issues", "releases"] as const).map(kind => <button type="button" key={kind} onClick={() => visit(project.url + (kind === "source" ? "" : `/${kind}`))}><AboutIcon kind={kind}/>{t(`about.${kind}`)}<span aria-hidden="true">↗</span></button>)}</div>
-    <footer className="about-footer"><span>{t("about.builtWith")}</span><span>{t("about.credits")}</span></footer>
   </section>;
 }

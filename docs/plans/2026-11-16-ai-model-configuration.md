@@ -1,6 +1,6 @@
 # AI model configuration implementation
 
-Goal: Adopt the EchoBird configuration workflow reviewed in `docs/echobird-model-config-review.md` while preserving Netape's styles, existing profiles and OS keyring.
+Goal: Add provider and model configuration while preserving Netape's styles, existing profiles and OS keyring.
 
 1. Introduce an original provider preset directory with regional variants and Custom; retain editable endpoints and show the currently supported OpenAI Chat Completions protocol.
 2. Replace the separate model input/selector with an accessible searchable editable combobox. Use shared input/menu styles, a portal that flips above when needed, keyboard selection and manual IDs. Keep refresh/paste actions inline.
@@ -9,4 +9,4 @@ Goal: Adopt the EchoBird configuration workflow reviewed in `docs/echobird-model
 5. Show model-count/cache age, response/connectivity latency and actionable failures. Keep Save explicit and reuse existing keyring persistence and defaults.
 6. Test endpoint normalization, cached catalog isolation, temporary HTTP fixtures, draft settings behavior and keyboard/portal interaction; build frontend before desktop checks.
 
-This implements provider/model configuration, not EchoBird account login, quota routing, native Anthropic or local inference lifecycle. All code is authored for Netape; no EchoBird source is copied.
+This plan covers provider and model configuration. Account login, quota routing, native Anthropic and local inference are separate work.

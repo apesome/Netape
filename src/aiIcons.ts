@@ -6,5 +6,5 @@ const families: [RegExp,string][] = [
 ];
 export function aiIcon(provider:string,model?:string):string|null {
  const name=(model?families.find(([rule])=>rule.test(model))?.[1]:undefined)??(icons as Record<string,string>)[provider];
- return name?`/icons/models/${name}.${name==="meta"?"png":"svg"}`:null;
+ return name?`/icons/providers/${name}.${name==="meta"?"png":"svg"}`:null;
 }
