@@ -89,6 +89,8 @@ WSL 仅适用于 Windows。AI 需要自行配置服务；余额、额度查询�
 
 ## 快速上手
 
+安装带更新器的版本后，Windows、macOS 和 Linux（AppImage）用户可以在 **设置 → 关于** 检查、下载并安装新版本。
+
 1. 从[发行页面](https://github.com/apesome/Netape/releases)获取已发布的安装包，或按下方说明从源码构建。
 2. 新建主机，填写地址、端口及认证方式，打开主机进入终端；也可新建本地终端。
 3. 打开「传输」浏览 SSH 主机文件。使用 FTP、SMB 或 S3 前先安装对应协议插件。
@@ -134,7 +136,7 @@ cargo +stable-x86_64-pc-windows-gnu run
 
 ## 插件扩展
 
-插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力。FTP、SMB 和 S3 由插件提供。
+插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力。FTP、SMB、S3 和串口由插件提供。串口连接的配置方式见[串口插件指南](docs/serial-plugin.md)。
 
 插件市场已支持**签名 HTTPS 索引**与按平台下载，包含进度、取消、完整性校验和暂存安装。「设置 → 插件」中继续支持从本地目录安装，安装位置为 `~/.netape/plugins/<id>/`。
 

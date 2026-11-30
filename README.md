@@ -89,6 +89,8 @@ These captures use the real application UI with fictional hosts and files. SSH o
 
 ## Getting started
 
+After installing a version with the updater, use **Settings → About** to check for, download, and install new versions on Windows, macOS, and Linux (AppImage).
+
 1. Install a package from [Releases](https://github.com/apesome/Netape/releases), when available, or build from source.
 2. Add a host with its address, port and authentication method, then open it to start a session. You can also open a local terminal.
 3. Open **Transfer** to browse an SSH host's files. Install a protocol plugin for FTP, SMB or S3.
@@ -134,7 +136,7 @@ cargo +stable-x86_64-pc-windows-gnu run
 
 ## Plugins
 
-Plugins are separate executables with a `plugin.json` manifest, communicating over JSON-RPC on standard input/output. SFTP is built in. Plugins provide FTP, SMB and S3.
+Plugins are separate executables with a `plugin.json` manifest, communicating over JSON-RPC on standard input/output. SFTP is built in. Plugins provide FTP, SMB, S3 and [serial terminals](docs/serial-plugin.md).
 
 The marketplace supports a **signed HTTPS catalog** and target-specific downloads, with progress, cancellation, integrity checks and staged installation. Local-folder installation remains available in **Settings → Plugins**. Plugins are installed under `~/.netape/plugins/<id>/`.
 

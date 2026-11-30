@@ -1,0 +1,12 @@
+{
+  "id": "serial",
+  "name": "Serial",
+  "version": "1.0.0",
+  "kind": "terminal",
+  "protocol": "Serial",
+  "bin": "netape-serial",
+  "description": "Serial terminal for COM ports and USB serial adapters",
+  "author": "apesome",
+  "capabilities": ["terminal"],
+  "pluginApiVersion": 1
+}

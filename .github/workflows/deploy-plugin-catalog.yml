@@ -64,11 +64,12 @@ jobs:
       - name: Verify catalog signature and expiration
         run: |
           node --input-type=module <<'JS'
-          import {readFileSync} from 'node:fs';
+          import {existsSync, readFileSync} from 'node:fs';
           import {createPublicKey, verify} from 'node:crypto';
           const trust = JSON.parse(readFileSync('config/plugin-market.json', 'utf8'));
-          for (const version of ['v1', 'v2']) {
+          for (const version of ['v1', 'v2', 'v3']) {
             const base = `site/plugins/${version}/index.json`;
+            if (version === 'v3' && !existsSync(base)) continue;
             const bytes = readFileSync(base);
             const index = JSON.parse(bytes);
             const signature = JSON.parse(readFileSync(`${base}.sig`, 'utf8'));

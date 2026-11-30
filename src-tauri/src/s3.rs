@@ -77,6 +77,18 @@ fn decode_credentials(bytes: Vec<u8>, host: &Host) -> Result<S3Credentials, Stri
 }
 
 #[tauri::command]
+pub fn s3_get_host_credentials(
+    state: State<'_, AppState>,
+    host_id: String,
+) -> Result<Option<S3Credentials>, String> {
+    let host = get_saved_host(&state, &host_id)?;
+    let entry = credential_entry(&host.id)?;
+    read_credentials(&entry)?
+        .map(|bytes| decode_credentials(bytes, &host))
+        .transpose()
+}
+
+#[tauri::command]
 pub fn s3_save_host(
     state: State<'_, AppState>,
     mut host: Host,

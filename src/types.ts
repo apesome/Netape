@@ -36,6 +36,7 @@ export interface Tunneling {
 }
 
 export interface Options {
+  serialComm?: SerialSettings;
   encoding: string;
   heartbeatInterval: number;
   tags: string[];
@@ -45,6 +46,18 @@ export interface Options {
   jumpHosts: string[];
   sftpDefaultDirectory: string;
 }
+
+export interface SerialSettings {
+  baudRate: number;
+  dataBits: number;
+  stopBits: number;
+  parity: "NONE" | "ODD" | "EVEN";
+  flowControl: "NONE" | "HARDWARE" | "SOFTWARE";
+}
+
+export const DEFAULT_SERIAL_SETTINGS: SerialSettings = {
+  baudRate: 9600, dataBits: 8, stopBits: 1, parity: "NONE", flowControl: "NONE",
+};
 
 export interface Host {
   id: string;

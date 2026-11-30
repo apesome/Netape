@@ -1,6 +1,6 @@
 import { Children, Fragment, cloneElement, isValidElement, useState, useRef, useEffect, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { type Host, type AuthType, type Tunneling, type TunnelingType, type KeyPair, newHost } from "../types";
+import { type Host, type AuthType, type Tunneling, type TunnelingType, type KeyPair, type SerialSettings, DEFAULT_SERIAL_SETTINGS, newHost } from "../types";
 import { getProtocol, useAvailableProtocols, type SectionId } from "../protocols";
 import { t, useT } from "../i18n";
 import CustomSelect from "./CustomSelect";
@@ -90,13 +90,16 @@ const SECTION_ICONS: Record<SectionId, ReactNode> = {
   sftp:      <IcoTransfer />,
 };
 
+type S3Credentials = { secretAccessKey: string; sessionToken: string };
+
 function emptyTunneling(): Tunneling {
   return { name: "", type: "Local", sourceHost: "127.0.0.1", sourcePort: 8080, destinationHost: "127.0.0.1", destinationPort: 22 };
 }
 
 export default function HostDialog({ host, hosts = [], initialProtocol, mode = "dialog", drawerWidth, readOnly = false, onSave, onClose }: Props) {
   useT(); // Subscribe to language changes
-  const isNew = !host?.createDate;
+  // Older S3 profiles recorded only the update date.
+  const isNew = !host?.createDate && !(host?.protocol === "S3" && host.updateDate);
   const isProtocolLocked = readOnly || !isNew || (host?.parentId ?? "0") !== "0";
   const [form, setForm] = useState<Host>(() => {
     const base = host ? structuredClone(host) : newHost();
@@ -110,10 +113,14 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
   const [section, setSection] = useState<SectionId>("general");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const savedS3Id = !readOnly && !isNew && host?.protocol === "S3" ? host.id : null;
+  const [loadingS3Credentials, setLoadingS3Credentials] = useState(Boolean(savedS3Id));
   const [tunForm, setTunForm] = useState<{ idx: number | null; data: Tunneling } | null>(null);
   const [showJumpPicker, setShowJumpPicker] = useState(false);
   const [keys, setKeys] = useState<KeyPair[]>([]);
   const [wslDistros, setWslDistros] = useState<string[]>([]);
+  const [serialPorts, setSerialPorts] = useState<string[]>([]);
+  const [serialScan, setSerialScan] = useState({ running: false, message: "" });
   const [discoveringShares, setDiscoveringShares] = useState(false);
   const [shareOptions, setShareOptions] = useState<string[]>([]);
   const keyFileRef = useRef<HTMLInputElement>(null);
@@ -124,11 +131,56 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
   useEffect(() => { loadKeys(); }, []);
 
   useEffect(() => {
+    if (!savedS3Id) return;
+    let active = true;
+    setLoadingS3Credentials(true);
+    invoke<S3Credentials | null>("s3_get_host_credentials", { hostId: savedS3Id })
+      .then(credentials => {
+        if (!active || !credentials) return;
+        setForm(previous => ({
+          ...previous,
+          authentication: { ...previous.authentication, password: credentials.secretAccessKey },
+          options: { ...previous.options, extras: { ...previous.options.extras, s3SessionToken: credentials.sessionToken } },
+        }));
+      })
+      .catch(() => {
+        if (active) setError(t("host.dialog.s3.credentialsReadFailed"));
+      })
+      .finally(() => {
+        if (active) setLoadingS3Credentials(false);
+      });
+    return () => { active = false; };
+  }, [savedS3Id]);
+
+  useEffect(() => {
     if (form.protocol !== "WSL") return;
     invoke<string[]>("wsl_list_distributions")
       .then(setWslDistros)
       .catch(() => {});
   }, [form.protocol]);
+
+  useEffect(() => {
+    if (form.protocol === "Serial" && !readOnly) void scanSerialPorts();
+  }, [form.protocol, readOnly]);
+
+  async function scanSerialPorts() {
+    setSerialScan({ running: true, message: "" });
+    try {
+      const ports = await invoke<string[]>("serial_ports");
+      setSerialPorts(ports);
+      setSerialScan({ running: false, message: ports.length ? "" : t("host.dialog.serial.empty") });
+    } catch (error) {
+      setSerialPorts([]);
+      setSerialScan({ running: false, message: String(error) });
+    }
+  }
+
+  const serialSettings = form.options.serialComm ?? DEFAULT_SERIAL_SETTINGS;
+  const setSerial = <K extends keyof SerialSettings>(key: K, value: SerialSettings[K]) =>
+    setForm(previous => ({
+      ...previous,
+      options: { ...previous.options, serialComm: { ...(previous.options.serialComm ?? DEFAULT_SERIAL_SETTINGS), [key]: value } },
+    }));
 
   const onKeyFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -189,6 +241,18 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
       },
     }));
 
+  const setS3Identity = (field: "host" | "username", value: string) => {
+    setForm(previous => {
+      if (previous[field].trim() === value.trim()) return { ...previous, [field]: value };
+      return {
+        ...previous,
+        [field]: value,
+        authentication: { ...previous.authentication, password: "" },
+        options: { ...previous.options, extras: { ...previous.options.extras, s3SessionToken: "" } },
+      };
+    });
+  };
+
   const setTunField = <K extends keyof Tunneling>(k: K, v: Tunneling[K]) =>
     setTunForm((p) => p ? { ...p, data: { ...p.data, [k]: v } } : null);
 
@@ -222,13 +286,17 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
   };
 
   const handleSave = async () => {
-    if (readOnly) return;
+    if (readOnly || loadingS3Credentials) return;
     if (!form.name.trim()) { setError(t("host.dialog.nameRequired")); return; }
     if (needsHost && !form.host.trim()) { setError(t("host.dialog.hostRequired")); return; }
+    if (form.protocol === "Serial" && (!form.host.trim() || !Number.isInteger(serialSettings.baudRate)
+      || serialSettings.baudRate <= 0 || serialSettings.baudRate > 4294967295)) {
+      setError(t("host.dialog.serial.required"));
+      return;
+    }
     if (form.protocol === "SMB" && !extra("smbShare").trim()) { setError(t("host.dialog.shareRequired")); return; }
     if (form.protocol === "S3") {
-      if (!extra("s3Bucket").trim() || !form.username.trim()
-        || ((isNew || extra("s3SessionToken")) && !form.authentication.password)) {
+      if (!extra("s3Bucket").trim() || !form.username.trim() || !form.authentication.password) {
         setError(t("host.dialog.s3.required"));
         return;
       }
@@ -237,6 +305,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
     try {
       const host = { ...form, updateDate: Date.now() };
       if (host.protocol === "S3") {
+        host.createDate ||= form.updateDate || host.updateDate;
         const { s3SessionToken = "", ...extras } = host.options.extras;
         const secretAccessKey = host.authentication.password;
         await invoke("s3_save_host", {
@@ -244,6 +313,10 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
           credentials: secretAccessKey ? { secretAccessKey, sessionToken: s3SessionToken } : null,
         });
       } else {
+        if (host.protocol === "Serial") {
+          host.createDate ||= form.updateDate || host.updateDate;
+          host.host = host.host.trim();
+        }
         await invoke("host_save", { host });
       }
       onSave();
@@ -400,6 +473,43 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                   onChange={(e) => set("name", e.target.value)}
                   placeholder={t("host.dialog.namePlaceholder")} autoComplete="off" autoFocus />
 
+                {form.protocol === "Serial" && (<>
+                  <label className="hf-lbl" htmlFor="hf-serial-port">{t("host.dialog.serial.port")}</label>
+                  <div>
+                    <input id="hf-serial-port" className="hf-ctrl" list="hf-serial-port-list"
+                      value={form.host} onChange={event => set("host", event.target.value)}
+                      placeholder={navigator.platform.toLowerCase().includes("win") ? "COM3" : "/dev/ttyUSB0"} spellCheck={false} />
+                    <datalist id="hf-serial-port-list">
+                      {serialPorts.map(port => <option key={port} value={port} />)}
+                    </datalist>
+                    {!readOnly && <>
+                      <button type="button" className="btn-secondary" disabled={serialScan.running} onClick={() => void scanSerialPorts()}>
+                        {t(serialScan.running ? "host.dialog.serial.scanning" : "host.dialog.serial.scan")}
+                      </button>
+                      {serialScan.message && <div role="status">{serialScan.message}</div>}
+                    </>}
+                  </div>
+                  <label className="hf-lbl" htmlFor="hf-serial-baud">{t("host.dialog.serial.baud")}</label>
+                  <input id="hf-serial-baud" className="hf-ctrl" type="number" min={1} max={4294967295}
+                    value={serialSettings.baudRate || ""} onChange={event => setSerial("baudRate", Number(event.target.value))} />
+                  <label className="hf-lbl" htmlFor="hf-serial-data">{t("host.dialog.serial.data")}</label>
+                  <CustomSelect id="hf-serial-data" className="hf-ctrl" value={String(serialSettings.dataBits)}
+                    onChange={value => setSerial("dataBits", Number(value))}
+                    options={["5", "6", "7", "8"].map(value => ({ value, label: value }))} />
+                  <label className="hf-lbl" htmlFor="hf-serial-stop">{t("host.dialog.serial.stop")}</label>
+                  <CustomSelect id="hf-serial-stop" className="hf-ctrl" value={String(serialSettings.stopBits)}
+                    onChange={value => setSerial("stopBits", Number(value))}
+                    options={["1", "2"].map(value => ({ value, label: value }))} />
+                  <label className="hf-lbl" htmlFor="hf-serial-parity">{t("host.dialog.serial.parity")}</label>
+                  <CustomSelect id="hf-serial-parity" className="hf-ctrl" value={serialSettings.parity}
+                    onChange={value => setSerial("parity", value as SerialSettings["parity"])}
+                    options={["NONE", "ODD", "EVEN"].map(value => ({ value, label: t(`host.dialog.serial.${value.toLowerCase()}`) }))} />
+                  <label className="hf-lbl" htmlFor="hf-serial-flow">{t("host.dialog.serial.flow")}</label>
+                  <CustomSelect id="hf-serial-flow" className="hf-ctrl" value={serialSettings.flowControl}
+                    onChange={value => setSerial("flowControl", value as SerialSettings["flowControl"])}
+                    options={["NONE", "HARDWARE", "SOFTWARE"].map(value => ({ value, label: t(`host.dialog.serial.${value.toLowerCase()}`) }))} />
+                </>)}
+
                 {def.showWslDistro && (<>
                   <label className="hf-lbl" htmlFor="hf-wsl">{t("host.dialog.distro")}</label>
                   <CustomSelect
@@ -442,8 +552,8 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
 
                 {form.protocol === "S3" && (<>
                   <label className="hf-lbl" htmlFor="hf-s3-endpoint">{t("host.dialog.s3.endpoint")}</label>
-                  <input id="hf-s3-endpoint" className="hf-ctrl" value={form.host}
-                    onChange={e => set("host", e.target.value)} placeholder={t("host.dialog.s3.endpointPlaceholder")} />
+                  <input id="hf-s3-endpoint" className="hf-ctrl" value={form.host} disabled={loadingS3Credentials}
+                    onChange={e => setS3Identity("host", e.target.value)} placeholder={t("host.dialog.s3.endpointPlaceholder")} />
                   <label className="hf-lbl" htmlFor="hf-s3-bucket">{t("host.dialog.s3.bucket")}</label>
                   <input id="hf-s3-bucket" className="hf-ctrl" value={extra("s3Bucket")}
                     onChange={e => setExtra("s3Bucket", e.target.value)} placeholder="my-bucket" />
@@ -455,14 +565,13 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                     value={extra("s3Addressing") || "auto"} onChange={value => setExtra("s3Addressing", value)}
                     options={["auto", "path", "virtual"].map(value => ({ value, label: t(`host.dialog.s3.${value}`) }))} />
                   <label className="hf-lbl" htmlFor="hf-s3-access-key">Access Key ID</label>
-                  <input id="hf-s3-access-key" className="hf-ctrl" value={form.username}
-                    onChange={e => set("username", e.target.value)} spellCheck={false} autoComplete="off" />
+                  <input id="hf-s3-access-key" className="hf-ctrl" value={form.username} disabled={loadingS3Credentials}
+                    onChange={e => setS3Identity("username", e.target.value)} spellCheck={false} autoComplete="off" />
                   <label className="hf-lbl" htmlFor="hf-s3-secret-key">Secret Access Key</label>
-                  <PasswordField id="hf-s3-secret-key" value={form.authentication.password} disabled={readOnly}
-                    onChange={value => setAuth("password", value)}
-                    placeholder={!isNew ? t("host.dialog.s3.keepSecret") : undefined} />
+                  <PasswordField id="hf-s3-secret-key" value={form.authentication.password} disabled={readOnly || loadingS3Credentials}
+                    onChange={value => setAuth("password", value)} />
                   <label className="hf-lbl" htmlFor="hf-s3-session-token">{t("host.dialog.s3.sessionToken")}</label>
-                  <PasswordField id="hf-s3-session-token" value={extra("s3SessionToken")} disabled={readOnly}
+                  <PasswordField id="hf-s3-session-token" value={extra("s3SessionToken")} disabled={readOnly || loadingS3Credentials}
                     onChange={value => setExtra("s3SessionToken", value)} />
                   <label className="hf-lbl" htmlFor="hf-s3-prefix">{t("host.dialog.s3.prefix")}</label>
                   <input id="hf-s3-prefix" className="hf-ctrl" value={extra("s3Prefix")}
@@ -787,7 +896,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                   ]}
                 />
 
-                {def.tab.kind !== "local" && (
+                {def.tab.kind !== "local" && form.protocol !== "Serial" && (
                   <>
                     <label className="hf-lbl" htmlFor="hf-hb">{t("host.dialog.heartbeat")}</label>
                     <input id="hf-hb" className="hf-ctrl" type="number"
@@ -797,6 +906,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                   </>
                 )}
 
+                {form.protocol !== "Serial" && <>
                 <label className="hf-lbl" htmlFor="hf-cmd">{t("host.dialog.startupCmd")}</label>
                 <input id="hf-cmd" className="hf-ctrl"
                   value={form.options.startupCommand}
@@ -808,6 +918,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                   value={form.options.env}
                   onChange={(e) => setOpts("env", e.target.value)}
                   placeholder={t("host.dialog.envPlaceholder")} rows={5} />
+                </>}
               </div>
             ))}
 
@@ -829,7 +940,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
         {/* ── Footer ── */}
         <div className="dialog-actions">
           <button data-readonly-allowed onClick={onClose}>{t(readOnly ? "app.window.close" : "host.dialog.cancel")}</button>
-          {!readOnly && <button className="btn-primary" onClick={handleSave} disabled={saving}>
+          {!readOnly && <button className="btn-primary" onClick={handleSave} disabled={saving || loadingS3Credentials}>
             {saving ? t("host.dialog.saving") : t("host.dialog.save")}
           </button>}
         </div>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-shell";
-import { ABOUT_PROJECT as project, appUpdateStatus, loadGithubAbout, type GithubAbout } from "../about";
+import { ABOUT_PROJECT as project, loadGithubAbout, type GithubAbout } from "../about";
+import { checkAppUpdate, downloadAppUpdate, installAppUpdate, useAppUpdate } from "../appUpdater";
 import { useT } from "../i18n";
 import { toast } from "./Toast";
 
@@ -18,7 +19,7 @@ export default function AboutPanel() {
   const t = useT();
   const [version, setVersion] = useState(project.version);
   const [github, setGithub] = useState<GithubAbout | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0), [busy, setBusy] = useState(true);
+  const update = useAppUpdate();
   useEffect(() => {
     let current = true;
     void getVersion().then(value => { if (current) setVersion(value); }).catch(() => {});
@@ -26,18 +27,17 @@ export default function AboutPanel() {
   }, []);
   useEffect(() => {
     let current = true;
-    setBusy(true);
-    void loadGithubAbout(refreshKey > 0).then(value => { if (current) setGithub(value); })
-      .finally(() => { if (current) setBusy(false); });
+    void loadGithubAbout().then(value => { if (current) setGithub(value); });
     return () => { current = false; };
-  }, [refreshKey]);
+  }, []);
   const visit = (url: string) => { void open(url).catch(() => toast(t("about.linkFailed"), "error")); };
-  const latest = github?.latestVersion ?? null;
-  const update = appUpdateStatus(version, latest);
-  const updateStatus = busy ? t("about.fetching")
-    : update === "available" ? t("about.updateAvailable", { version: latest! })
-    : update === "current" ? t("about.upToDate")
-    : !latest && github?.releaseAvailable ? t("about.noRelease") : t("about.unavailable");
+  const { phase } = update;
+  const checkingAllowed = ["idle", "current", "error", "available"].includes(phase);
+  const updateStatus = phase === "checking" ? t("about.fetching")
+    : phase === "current" ? t("about.upToDate")
+    : phase === "available" ? t("about.updateAvailable", { version: update.version })
+    : phase === "error" ? t(`about.updater.${update.operation}`)
+    : t(`about.updater.${phase}`);
   return <section className="about-panel" aria-label={project.name}>
     <div className="about-brand"><img src="/icons/128x128.png" alt="" className="about-logo" draggable={false}/><div><h2 className="about-name">{project.name}</h2><span className="about-version">{t("about.version", { version })}</span></div></div>
     <p className="about-tagline">{t("about.tagline")}</p>
@@ -46,9 +46,12 @@ export default function AboutPanel() {
       <div><dt>{t("about.author")}</dt><dd><button type="button" className="about-text-link" onClick={() => visit(project.authorUrl)}>{project.author}<span aria-hidden="true">↗</span></button></dd></div>
       <div><dt>{t("about.repository")}</dt><dd><button type="button" className="about-text-link" onClick={() => visit(project.url)}>{project.owner}/{project.repo}<span aria-hidden="true">↗</span></button></dd></div>
       <div className="about-update-row"><dt>{t("about.latestVersion")}</dt><dd>
-        <span role="status">{update === "current" && !busy ? `${latest} · ${updateStatus}` : updateStatus}</span>
-        {update === "available" && !busy && <button type="button" className="about-update-button" onClick={() => visit(`${project.url}/releases/tag/${latest}`)}>{t("about.downloadUpdate")} ↗</button>}
-        <button type="button" className="about-update-button" disabled={busy} onClick={() => setRefreshKey(value => value + 1)}>{t("about.checkUpdates")}</button>
+        <span role="status">{updateStatus}{phase === "downloading" && update.percent !== undefined ? ` ${update.percent}%` : ""}</span>
+        {phase === "downloading" && <progress className="about-update-progress" max={100} value={update.percent} aria-label={updateStatus}/>}
+        {phase === "available" && <button type="button" className="about-update-button" onClick={() => void downloadAppUpdate()}>{t("about.downloadUpdate")}</button>}
+        {phase === "ready" && <button type="button" className="about-update-button" onClick={() => void installAppUpdate()}>{t("about.updater.install")}</button>}
+        {checkingAllowed && <button type="button" className="about-update-button" onClick={() => void checkAppUpdate()}>{t("about.checkUpdates")}</button>}
+        {phase === "error" && <details className="about-update-error"><summary>{t("plugins.errorDetails")}</summary>{update.error}</details>}
       </dd></div>
       <div><dt>{t("about.license")}</dt><dd>{project.license}</dd></div>
       {github?.stars != null && <div><dt>GitHub Stars</dt><dd>☆ {github.stars.toLocaleString()}</dd></div>}

@@ -1,7 +1,7 @@
 {
   "id": "s3",
   "name": "S3",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "transfer",
   "protocol": "S3",
   "bin": "netape-s3",

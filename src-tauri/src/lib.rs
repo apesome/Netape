@@ -22,6 +22,7 @@ mod sftp;
 mod note_cmd;
 mod ssh_auth;
 mod ssh_terminal;
+mod serial;
 mod telnet;
 mod terminal;
 
@@ -119,6 +120,21 @@ fn init_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn app_update_supported() -> bool {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+
+    if cfg!(debug_assertions) {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        return std::env::current_exe().is_ok_and(|path| {
+            path.ancestors().any(|part| part.extension().is_some_and(|ext| ext == "app"))
+        });
+    }
+    matches!(bundle_type(), Some(BundleType::Nsis | BundleType::Msi | BundleType::AppImage))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -136,12 +152,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             #[cfg(windows)]
             app.manage(window_state::PlacementReady(std::sync::atomic::AtomicBool::new(false)));
             terminal::init(&app.handle());
             ssh_terminal::init(&app.handle());
             telnet::init(&app.handle());
+            app.manage(serial::SerialState::default());
             sftp::init(&app.handle());
             plugin::init(&app.handle());
 
@@ -192,6 +211,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            app_update_supported,
             ai::ai_config_get,
             ai_usage::ai_usage_get,
             ai_catalog::ai_catalog_cached,
@@ -234,6 +254,11 @@ pub fn run() {
             telnet::telnet_write,
             telnet::telnet_resize,
             telnet::telnet_close,
+            serial::serial_ports,
+            serial::serial_connect,
+            serial::serial_start,
+            serial::serial_write,
+            serial::serial_close,
             // Hosts
             hosts::host_list,
             hosts::host_save,
@@ -330,6 +355,7 @@ pub fn run() {
             smb::smb_download_dir,
             smb::smb_upload,
             smb::smb_upload_dir,
+            s3::s3_get_host_credentials,
             s3::s3_save_host,
             s3::s3_open_host,
             s3::s3_list_dir,

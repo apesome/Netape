@@ -14,11 +14,12 @@ members = [
     "crates/netape-ftp",
     "crates/netape-smb",
     "crates/netape-s3",
+    "crates/netape-serial",
     "crates/netape-plugin-package",
 ]
 
 [workspace.package]
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 license = "AGPL-3.0"
 repository = "https://github.com/apesome/Netape"

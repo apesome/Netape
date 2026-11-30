@@ -66,7 +66,7 @@ if (command === 'keygen') {
   console.log(`Private signing key saved locally: ${keyPath}\nPublic key updated: ${trustPath}\nBack up the private key securely; never commit or publish it.`);
 } else if (command === 'pack') {
   const id=option('id'), target=option('target');
-  if(!['ftp','s3','smb'].includes(id)||!['x86_64-pc-windows-msvc','x86_64-pc-windows-gnu','aarch64-pc-windows-msvc','x86_64-unknown-linux-gnu','aarch64-unknown-linux-gnu','x86_64-apple-darwin','aarch64-apple-darwin'].includes(target)) throw new Error('Provide --id ftp|s3|smb and a supported --target Rust triple');
+  if(!['ftp','s3','serial','smb'].includes(id)||!['x86_64-pc-windows-msvc','x86_64-pc-windows-gnu','aarch64-pc-windows-msvc','x86_64-unknown-linux-gnu','aarch64-unknown-linux-gnu','x86_64-apple-darwin','aarch64-apple-darwin'].includes(target)) throw new Error('Provide --id ftp|s3|serial|smb and a supported --target Rust triple');
   const manifest=read(join(root,`crates/netape-${id}/plugin.json`));
   const cargo=readFileSync(join(root,`crates/netape-${id}/Cargo.toml`),'utf8');
   if(!cargo.includes(`version = "${manifest.version}"`)) throw new Error('Plugin Cargo and manifest versions do not match');
@@ -100,7 +100,7 @@ if (command === 'keygen') {
   const index=existsSync(indexPath)?read(indexPath):{schemaVersion:1,generatedAt:timestamp,expiresAt:timestamp+60*86400,plugins:[]};
   let item=index.plugins.find(value=>value.id===id);
   if(item&&item.version!==manifest.version) { index.plugins=index.plugins.filter(value=>value.id!==id); item=null; }
-  if(!item) { item={...manifest,minAppVersion:id==='s3'?'1.0.1':'1.0.0',platforms:{}}; index.plugins.push(item); }
+  if(!item) { item={...manifest,minAppVersion:({s3:'1.0.1', serial:'1.0.2'}[id] ?? '1.0.0'),platforms:{}}; index.plugins.push(item); }
   item.platforms[target]={url:`https://github.com/${repository}/releases/download/plugin-${id}-v${manifest.version}/${filename}`,archive:format,size:bytes.length,sha256};
   index.generatedAt=timestamp; index.expiresAt=timestamp+60*86400; save(indexPath,index);
   writeFileSync(join(out,`${filename}.sha256`),`${sha256}  ${filename}\n`);
@@ -114,6 +114,6 @@ if (command === 'keygen') {
   if (site) writePluginCatalogs(resolve(site), index, key, keyId);
   console.log(`Signed ${indexPath}; publish index.json and index.json.sig together after the archives are available.`);
 } else {
-  console.log('Usage:\n  node scripts/plugin-release.mjs keygen [--key path] [--key-id name]\n  node scripts/plugin-release.mjs pack --id ftp|s3|smb --target TRIPLE [--out dir] [--no-build] [--binary path] [--notices dir]\n  node scripts/plugin-release.mjs sign [--index path] [--key path] [--key-id name] [--site dir]');
+  console.log('Usage:\n  node scripts/plugin-release.mjs keygen [--key path] [--key-id name]\n  node scripts/plugin-release.mjs pack --id ftp|s3|serial|smb --target TRIPLE [--out dir] [--no-build] [--binary path] [--notices dir]\n  node scripts/plugin-release.mjs sign [--index path] [--key path] [--key-id name] [--site dir]');
   if(command)process.exitCode=1;
 }

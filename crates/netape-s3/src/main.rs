@@ -197,6 +197,12 @@ impl Connection {
 
     async fn page(&self, action: &ListObjectsV2<'_>) -> Result<ListPage> {
         let response = checked(self.http.get(action.sign(SIGNED_FOR)).send().await?).await?;
+        if header(&response, "content-type")
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("text/html"))
+        {
+            bail!("The endpoint returned a web page. For MinIO, enter the S3 API URL (commonly port 9000) instead of the web console URL.");
+        }
         parse_document(&xml_body(response).await?, "ListBucketResult")
     }
 

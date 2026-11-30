@@ -106,9 +106,20 @@ impl PluginManager {
         prefix: String,
         session_id: String,
     ) -> Result<Arc<PluginSession>, String> {
+        self.spawn_protocol("transfer", protocol, app, prefix, session_id)
+    }
+
+    pub fn spawn_protocol(
+        &self,
+        kind: &str,
+        protocol: &str,
+        app: AppHandle,
+        prefix: String,
+        session_id: String,
+    ) -> Result<Arc<PluginSession>, String> {
         let _guard = self.mutation.lock().unwrap();
         let (manifest, bin) = self
-            .find_transfer(protocol)
+            .find_protocol(kind, protocol)
             .ok_or_else(|| format!("{protocol} plugin is not installed"))?;
         let session = PluginSession::spawn(&bin, app, prefix, session_id)?;
         self.running
@@ -132,15 +143,13 @@ impl PluginManager {
         Ok(())
     }
 
-    /// Find a transfer plugin contributing `protocol` and return its manifest +
-    /// resolved sidecar binary path.
-    pub fn find_transfer(&self, protocol: &str) -> Option<(PluginManifest, PathBuf)> {
+    fn find_protocol(&self, kind: &str, protocol: &str) -> Option<(PluginManifest, PathBuf)> {
         self.inner
             .lock()
             .unwrap()
             .iter()
             .find(|p| {
-                p.manifest.kind == "transfer" && p.manifest.protocol.eq_ignore_ascii_case(protocol)
+                p.manifest.kind == kind && p.manifest.protocol.eq_ignore_ascii_case(protocol)
             })
             .map(|p| (p.manifest.clone(), bin_path(&p.manifest, &p.dir)))
     }

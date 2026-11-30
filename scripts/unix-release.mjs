@@ -4,15 +4,16 @@ import { resolve, dirname, join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { writePluginCatalogs } from './write-plugin-catalogs.mjs';
+import { writeAppUpdateManifest } from './app-update-release.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const targets = {
-  'x86_64-apple-darwin': { label: 'macos_x64', extensions: ['dmg'] },
-  'aarch64-apple-darwin': { label: 'macos_arm64', extensions: ['dmg'] },
-  'x86_64-unknown-linux-gnu': { label: 'linux_x64', extensions: ['deb', 'AppImage'] },
-  'aarch64-unknown-linux-gnu': { label: 'linux_arm64', extensions: ['deb', 'AppImage'] },
+  'x86_64-apple-darwin': { label: 'macos_x64', extensions: ['dmg'], update: { platform: 'darwin-x86_64', format: 'app', ext: 'app.tar.gz' } },
+  'aarch64-apple-darwin': { label: 'macos_arm64', extensions: ['dmg'], update: { platform: 'darwin-aarch64', format: 'app', ext: 'app.tar.gz' } },
+  'x86_64-unknown-linux-gnu': { label: 'linux_x64', extensions: ['deb', 'AppImage'], update: { platform: 'linux-x86_64', format: 'appimage', ext: 'AppImage' } },
+  'aarch64-unknown-linux-gnu': { label: 'linux_arm64', extensions: ['deb', 'AppImage'], update: { platform: 'linux-aarch64', format: 'appimage', ext: 'AppImage' } },
 };
-const pluginIds = ['ftp', 's3', 'smb'];
+const pluginIds = ['ftp', 's3', 'serial', 'smb'];
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -71,17 +72,22 @@ function stage(target) {
   const output = join(root, 'plugin-release/unix', target);
   mkdirSync(output, { recursive: true });
   const bundleFiles = files(join(root, 'target', target, 'release/bundle'));
-  const assets = config.extensions.map(ext => {
+  function stageFile(ext) {
     const matches = bundleFiles.filter(path => path.endsWith(`.${ext}`));
-    if (matches.length !== 1) throw new Error(`Expected exactly one ${ext} installer`);
+    if (matches.length !== 1) throw new Error(`Expected exactly one .${ext} bundle file`);
     const name = `Netape_${version}_${config.label}.${ext}`;
     const bytes = readFileSync(matches[0]);
     copyFileSync(matches[0], join(output, name));
     const sha256 = digest(bytes);
     writeFileSync(join(output, `${name}.sha256`), `${sha256}  ${name}\n`);
     return { name, sha256, size: bytes.length };
-  });
-  save(join(output, 'build.json'), { version, target, commit: run('git', ['rev-parse', 'HEAD']).trim(), assets });
+  }
+  const assets = config.extensions.map(stageFile);
+  const { ext } = config.update;
+  const packageAsset = assets.find(asset => asset.name.endsWith(`.${ext}`)) ?? stageFile(ext);
+  const signatureAsset = stageFile(`${ext}.sig`);
+  const updater = { package: packageAsset, signature: signatureAsset };
+  save(join(output, 'build.json'), { version, target, commit: run('git', ['rev-parse', 'HEAD']).trim(), assets, updater });
   console.log(`Staged ${target}: ${assets.map(item => item.name).join(', ')}`);
 }
 async function publish() {
@@ -135,7 +141,22 @@ async function publish() {
       if (readFileSync(`${path}.sha256`, 'utf8') !== checksum) throw new Error('Checksum sidecar mismatch');
       uploads.push({ tag: appTag, path }, { tag: appTag, path: `${path}.sha256` });
     }
-    const provenance = join(output, `Netape_${version}_${targets[manifest.target].label}.build.json`);
+    const config = targets[manifest.target];
+    const { platform, format, ext } = config.update;
+    const packageName = `Netape_${version}_${config.label}.${ext}`;
+    if (manifest.updater?.package?.name !== packageName || manifest.updater?.signature?.name !== `${packageName}.sig`) {
+      throw new Error(`Missing signed updater package for ${manifest.target}`);
+    }
+    const updatePackage = checkedFile(directory, manifest.updater.package);
+    const updateSignature = checkedFile(directory, manifest.updater.signature);
+    if (!manifest.assets.some(asset => asset.name === packageName)) {
+      const checksum = `${manifest.updater.package.sha256}  ${packageName}\n`;
+      if (readFileSync(`${updatePackage}.sha256`, 'utf8') !== checksum) throw new Error('Updater checksum sidecar mismatch');
+      uploads.push({ tag: appTag, path: updatePackage }, { tag: appTag, path: `${updatePackage}.sha256` });
+    }
+    const updateFeed = writeAppUpdateManifest(output, repository, version, platform, { [format]: updatePackage });
+    uploads.push({ tag: appTag, path: updateSignature }, { tag: appTag, path: updateFeed });
+    const provenance = join(output, `Netape_${version}_${config.label}.build.json`);
     save(provenance, manifest);
     uploads.push({ tag: appTag, path: provenance });
     const pluginsDirectory = join(directory, 'plugins');
@@ -171,7 +192,7 @@ async function publish() {
   catalog.generatedAt = Math.floor(Date.now() / 1000);
   catalog.expiresAt = catalog.generatedAt + 60 * 86400;
   writePluginCatalogs(join(output, 'site'), catalog, privateKey, signature.keyId);
-  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. macOS builds are not Developer ID signed or notarized. FTP, SMB and S3 plugin packages are available for the published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
+  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. macOS builds are not Developer ID signed or notarized. FTP, SMB, S3 and Serial plugin packages are available for the published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
   const marker = '\n## macOS and Linux packages\n';
   const notes = join(output, 'unix-release-notes.md');
   writeFileSync(notes, appRelease.body.split(marker)[0] + section + `Platform package source: https://github.com/${repository}/tree/${commit}\n`);

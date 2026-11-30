@@ -1,3 +1,4 @@
+import type { TerminalTransport } from "../protocols";
 import { terminalInput, terminalText, type TerminalApi } from "../ai";
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { Terminal } from "@xterm/xterm";
@@ -37,7 +38,7 @@ interface Props {
   onCwdChange?: (cwd: string) => void;
   uiTheme?: "dark" | "light";
   /** Backend transport: selects event names + write/resize commands. */
-  transport?: "ssh" | "telnet";
+  transport?: TerminalTransport;
   statsBarVisible?: boolean;
   /** Fired when the session ends (the backend emits the exit event). */
   onDisconnect?: () => void;
@@ -364,7 +365,7 @@ export default function SshTerminalView({
       if (!container.clientWidth || !container.clientHeight || !sid) return;
       try { fit.fit(); } catch { /**/ }
       updateThumb();
-      invoke(`${transportRef.current}_resize`, { sessionId: sid, rows: term.rows, cols: term.cols }).catch(() => {});
+      if (transportRef.current !== "serial") invoke(`${transportRef.current}_resize`, { sessionId: sid, rows: term.rows, cols: term.cols }).catch(() => {});
     };
     const ro = new ResizeObserver(doResize);
     ro.observe(container);
@@ -446,20 +447,25 @@ export default function SshTerminalView({
       });
       if (cancelled) { unlistenOutput?.(); return; }
 
-      unlistenExit = await listen(exitEvent, () => {
+      const onExit = () => {
         const hint = onReconnectRef.current ? i18nT("term.reconnectHint") : "";
         termRef.current?.write(`\r\n\x1b[2m[${i18nT("term.sessionClosed", { hint })}]\x1b[0m\r\n`);
         setIsDisconnected(true);
         isDisconnectedRef.current = true;
         onDisconnectRef.current?.();
-      });
+      };
+      unlistenExit = await listen(exitEvent, onExit);
       if (cancelled) { unlistenExit?.(); return; }
+
+      if (transport === "serial") {
+        void invoke("serial_start", { sessionId }).catch(() => { if (!cancelled) onExit(); });
+      }
 
       // Send current terminal size to the new session and focus
       const term = termRef.current;
       if (term) {
         try { fitRef.current?.fit(); } catch { /**/ }
-        invoke(`${transport}_resize`, { sessionId, rows: term.rows, cols: term.cols }).catch(() => {});
+        if (transport !== "serial") invoke(`${transport}_resize`, { sessionId, rows: term.rows, cols: term.cols }).catch(() => {});
         term.focus();
         setTimeout(() => { termRef.current?.focus(); }, 80);
       }

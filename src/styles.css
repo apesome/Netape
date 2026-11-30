@@ -3844,6 +3844,8 @@ input[type="number"].hf-ctrl {
 .about-update-button { padding:4px 7px; font:inherit; color:var(--accent); background:var(--hover-soft); border:1px solid var(--border); border-radius:5px; cursor:pointer; }
 .about-update-button:hover:not(:disabled) { border-color:var(--accent); }
 .about-update-button:disabled { opacity:.5; cursor:default; }
+.about-update-progress { width:100%; height:7px; accent-color:var(--accent); }
+.about-update-error { width:100%; overflow-wrap:anywhere; }
 
 /* ================================================================
    Window controls (decorations: false custom titlebar)

@@ -66,16 +66,23 @@ jobs:
           }
           $global:LASTEXITCODE = 0
       - run: npm ci
-      - name: Test and build installer
+      - name: Run release tests
         shell: pwsh
         run: |
           node --test tests/*.test.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked -p netape-plugin-package -p netape-s3
+          cargo test --locked -p netape-plugin-package -p netape-s3 -p netape-serial
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run tauri -- build --target x86_64-pc-windows-gnu --bundles nsis,msi
+      - name: Build and sign Windows installers
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Configure TAURI_SIGNING_PRIVATE_KEY before building signed installers.' }
+          npm run tauri -- build --config src-tauri/tauri.release.conf.json --target x86_64-pc-windows-gnu --bundles nsis,msi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package and sign plugins
         shell: pwsh
@@ -91,6 +98,8 @@ jobs:
             if ($LASTEXITCODE) { throw 'SMB packaging failed' }
             node scripts/plugin-release.mjs pack --id s3 --target x86_64-pc-windows-gnu
             if ($LASTEXITCODE) { throw 'S3 packaging failed' }
+            node scripts/plugin-release.mjs pack --id serial --target x86_64-pc-windows-gnu
+            if ($LASTEXITCODE) { throw 'Serial packaging failed' }
             node scripts/github-release.mjs --prepare --repository $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE) { throw 'Preparing immutable plugin assets failed' }
             node scripts/plugin-release.mjs sign --key $key --site plugin-release/site
@@ -110,7 +119,9 @@ jobs:
           name: windows-release
           path: |
             target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe
+            target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe.sig
             target/x86_64-pc-windows-gnu/release/bundle/msi/*.msi
+            target/x86_64-pc-windows-gnu/release/bundle/msi/*.msi.sig
             plugin-release/
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v3

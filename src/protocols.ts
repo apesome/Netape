@@ -24,9 +24,11 @@ export type SectionId =
  *  - `ssh`          → a network terminal tab driven by the given backend transport
  *  - `unsupported`  → cannot be opened yet (shows a "not supported" notice)
  */
+export type TerminalTransport = "ssh" | "telnet" | "serial";
+
 export type TabPlan =
   | { kind: "local" }
-  | { kind: "ssh"; transport: "ssh" | "telnet" }
+  | { kind: "ssh"; transport: TerminalTransport }
   | { kind: "transfer"; provider: "ftp" | "smb" | "s3" }
   | { kind: "unsupported" };
 
@@ -173,7 +175,22 @@ export const PROTOCOLS: ProtocolDef[] = [
     requiresPlugin: true,
     canTransfer: true,
   },
-  // Serial will be exposed as an installable plugin, similar to FTP.
+  {
+    id: "Serial",
+    label: "Serial",
+    labelKey: "protocol.serial",
+    filterLabel: "Serial",
+    filterLabelKey: "protocol.serial",
+    icon: createElement(LocalIcon),
+    defaultPort: 0,
+    tab: { kind: "ssh", transport: "serial" },
+    sections: TERMINAL_ONLY,
+    needsHostField: false,
+    needsUsername: false,
+    showAuth: false,
+    showWslDistro: false,
+    requiresPlugin: true,
+  },
 ];
 
 /** Look up a protocol definition by id (case-insensitive). */

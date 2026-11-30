@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useT } from "../i18n";
 import { pluginSupportedOnPlatform, setInstalledPluginProtocols } from "../protocols";
-import { pluginProgressPercent, type PluginManifest, type PluginMarketplace, type PluginEntry, type PluginProgress } from "../plugins";
+import { pluginDisplay, pluginProgressPercent, type PluginManifest, type PluginMarketplace, type PluginEntry, type PluginProgress } from "../plugins";
 import { toast } from "./Toast";
 
 export default function PluginSettings() {
@@ -89,13 +89,13 @@ export default function PluginSettings() {
     try {
       const dir = await open({ directory: true, title: t("plugins.selectDirTitle") });
       if (typeof dir !== "string" || !alive.current) return;
-      await mutate(() => invoke<PluginManifest>("plugins_install", { srcDir: dir }), value => t("plugins.installSuccess", { name: value?.name ?? "" }));
+      await mutate(() => invoke<PluginManifest>("plugins_install", { srcDir: dir }), value => t("plugins.installSuccess", { name: value ? pluginDisplay(value, t).name : "" }));
     } catch (error) { if (alive.current) toast(t("plugins.installFailed", {error:String(error)}), "error"); }
   }
   async function install(entry: PluginEntry) {
     const requestId = crypto.randomUUID(); request.current = requestId;
     setCurrent({id:entry.id, requestId, phase:"preparing", received:0, total:0});
-    await mutate(() => invoke<PluginManifest>("plugins_install_market", { id:entry.id, version:entry.version, source:entry.source, requestId }), () => t("plugins.installSuccess", {name:entry.name}));
+    await mutate(() => invoke<PluginManifest>("plugins_install_market", { id:entry.id, version:entry.version, source:entry.source, requestId }), () => t("plugins.installSuccess", {name:pluginDisplay(entry, t).name}));
   }
   async function cancel() {
     if (!current) return;
@@ -105,16 +105,17 @@ export default function PluginSettings() {
   }
   async function uninstall(entry: PluginManifest) {
     setBusy(true);
-    try { await invoke("plugins_uninstall", { id:entry.id }); toast(t("plugins.uninstallSuccess", {name:entry.name}), "success"); }
+    try { await invoke("plugins_uninstall", { id:entry.id }); toast(t("plugins.uninstallSuccess", {name:pluginDisplay(entry, t).name}), "success"); }
     catch (error) { toast(t("plugins.uninstallFailed", {error:String(error)}), "error"); }
     finally { if (alive.current) { setBusy(false); void refresh(); } }
   }
   const locked = busy || !!current;
   const visibleInstalled = installed.filter(item => pluginSupportedOnPlatform(item.protocol));
   const entries = market?.entries.filter(item => pluginSupportedOnPlatform(item.protocol)) ?? [];
+  const activePlugin = current && (entries.find(entry => entry.id === current.id) ?? installed.find(entry => entry.id === current.id));
   const percent = current ? pluginProgressPercent(current) : null;
   const progress = current && (<div className="plugin-download" role="status" aria-live="polite">
-      <div className="plugin-download-label"><span>{current.id} · {t(`plugins.phase.${current.phase}`)}{percent !== null ? ` ${percent}%` : ""}</span>
+      <div className="plugin-download-label"><span>{activePlugin ? pluginDisplay(activePlugin, t).name : current.id} · {t(`plugins.phase.${current.phase}`)}{percent !== null ? ` ${percent}%` : ""}</span>
         <button className="btn-sm" disabled={cancelling || current.phase === "installing"} onClick={() => void cancel()}>{t(cancelling ? "plugins.cancelling" : "plugins.cancel")}</button></div>
       {percent !== null && <progress max={100} value={percent} aria-label={t("plugins.phase.downloading")} />}
     </div>);
@@ -134,11 +135,13 @@ export default function PluginSettings() {
         <details><summary>{t("plugins.errorDetails")}</summary><p>{loadError || market?.warning}</p></details>
       </div>}
       {!entries.length && !loading ? <div className="plugins-empty">{t("plugins.marketEmpty")}</div> : <div className="plugins-list">
-        {entries.map(entry => <div className="plugin-card" key={entry.id}>
+        {entries.map(entry => {
+          const { name, description } = pluginDisplay(entry, t);
+          return <div className="plugin-card" key={entry.id}>
           <div className="plugin-meta">
-            <span className="plugin-name">{entry.name}<span className="plugin-ver">v{entry.version}</span><span className="plugin-source">{t(`plugins.source.${entry.source}`)}</span></span>
+            <span className="plugin-name">{name}<span className="plugin-ver">v{entry.version}</span><span className="plugin-source">{t(`plugins.source.${entry.source}`)}</span></span>
             <span className="plugin-sub">{entry.protocol || entry.kind}{entry.author ? ` · ${entry.author}` : ""}</span>
-            {entry.description && <span className="plugin-desc">{entry.description}</span>}
+            {description && <span className="plugin-desc">{description}</span>}
             {entry.installedVersion && <span className="plugins-hint">{t("plugins.currentVersion", {version:entry.installedVersion})}</span>}
             {!entry.compatible && <span className="plugins-hint">{t(entry.unavailableReason === "appVersion" ? "plugins.requiresAppUpdate" : "plugins.noPlatform")}</span>}
           </div>
@@ -147,16 +150,20 @@ export default function PluginSettings() {
             {entry.installed ? t(entry.updateAvailable ? "plugins.update" : "plugins.installedBadge") : t("plugins.install")}
           </button>
           {current?.id === entry.id && progress}
-        </div>)}
+        </div>;
+        })}
       </div>}
     </>}
     {current && (tab !== "market" || !entries.some(entry => entry.id === current.id)) && progress}
     {tab === "installed" && (!visibleInstalled.length ? <div className="plugins-empty">{t("plugins.installedEmpty")}</div> : <div className="plugins-list">
-      {visibleInstalled.map(entry => <div className="plugin-card" key={entry.id}><div className="plugin-meta">
-        <span className="plugin-name">{entry.name}<span className="plugin-ver">v{entry.version}</span></span>
+      {visibleInstalled.map(entry => {
+        const { name, description } = pluginDisplay(entry, t);
+        return <div className="plugin-card" key={entry.id}><div className="plugin-meta">
+        <span className="plugin-name">{name}<span className="plugin-ver">v{entry.version}</span></span>
         <span className="plugin-sub">{entry.protocol || entry.kind}{entry.author ? ` · ${entry.author}` : ""}</span>
-        {entry.description && <span className="plugin-desc">{entry.description}</span>}
-      </div><button className="btn-sm" disabled={locked} onClick={() => void uninstall(entry)}>{t("plugins.uninstall")}</button></div>)}
+        {description && <span className="plugin-desc">{description}</span>}
+      </div><button className="btn-sm" disabled={locked} onClick={() => void uninstall(entry)}>{t("plugins.uninstall")}</button></div>;
+      })}
     </div>)}
   </div>;
 }

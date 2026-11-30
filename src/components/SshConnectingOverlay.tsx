@@ -28,6 +28,7 @@ export default function SshConnectingOverlay({ host, error, completed, defaultSh
 
   const isError = Boolean(error);
   const isDone = completed && !isError;
+  const isSerial = host.protocol === "Serial";
 
   useEffect(() => {
     setShowLogs(defaultShowLogs);
@@ -41,7 +42,8 @@ export default function SshConnectingOverlay({ host, error, completed, defaultSh
     startTimeRef.current = Date.now();
 
     const timers: ReturnType<typeof setTimeout>[] = [];
-    LOG_MESSAGES.forEach((fn, i) => {
+    const messages = isSerial ? [(port: string) => t("host.dialog.serial.opening", { port })] : LOG_MESSAGES;
+    messages.forEach((fn, i) => {
       timers.push(setTimeout(() => {
         setLogs((prev) => [...prev, fn(host.host, host.port)]);
       }, i * 900 + 300));
@@ -82,7 +84,7 @@ export default function SshConnectingOverlay({ host, error, completed, defaultSh
             <div className="ssh-overlay-avatar">⬡</div>
             <div className="ssh-overlay-host-text">
               <div className="ssh-overlay-hostname">{host.name}</div>
-              <div className="ssh-overlay-address">SSH {host.host}:{host.port}</div>
+              <div className="ssh-overlay-address">{isSerial ? `${t("protocol.serial")} ${host.host}` : `${host.protocol} ${host.host}:${host.port}`}</div>
             </div>
           </div>
           <div className="ssh-overlay-header-actions">

@@ -4,6 +4,8 @@ import { resolve, dirname, basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { writeAppUpdateManifest } from './app-update-release.mjs';
+import { pluginCatalogVersions } from './write-plugin-catalogs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -77,10 +79,9 @@ if (!publicHex) throw new Error('Unknown catalog signing key');
 const key = createPublicKey({ key: Buffer.from(`302a300506032b6570032100${publicHex}`, 'hex'), format: 'der', type: 'spki' });
 if (!verify(null, readFileSync(indexPath), key, Buffer.from(signature.signature, 'base64'))) throw new Error('Invalid catalog signature');
 if (index.expiresAt * 1000 <= Date.now()) throw new Error('Catalog is expired');
-for (const version of ['v1', 'v2']) {
+for (const [version, expected] of pluginCatalogVersions(index)) {
   const path = join(output, 'site', 'plugins', version, 'index.json');
   const envelope = read(`${path}.sig`);
-  const expected = version === 'v1' ? { ...index, plugins: index.plugins.filter(plugin => plugin.protocol !== 'S3') } : index;
   if (envelope.keyId !== signature.keyId || !verify(null, readFileSync(path), key, Buffer.from(envelope.signature, 'base64'))
       || JSON.stringify(read(path)) !== JSON.stringify(expected)) throw new Error(`Invalid staged ${version} catalog`);
 }
@@ -93,13 +94,17 @@ function stageInstaller(directory, override, suffix, assetName) {
   if (paths.length !== 1) throw new Error(`Expected exactly one matching ${suffix} installer; use --${override} PATH`);
   const path = join(output, assetName);
   copyFileSync(paths[0], path);
-  const checksum = `${path}.sha256`;
-  writeFileSync(checksum, `${hash(path)}  ${assetName}\n`);
-  return [path, checksum];
+  copyFileSync(`${paths[0]}.sig`, `${path}.sig`);
+  writeFileSync(`${path}.sha256`, `${hash(path)}  ${assetName}\n`);
+  return path;
 }
+const updatePackages = {
+  nsis: stageInstaller(nsisDir, 'installer', '.exe', `Netape_${pkg.version}_windows_x64_setup.exe`),
+  msi: stageInstaller(wixDir, 'msi', '.msi', `Netape_${pkg.version}_windows_x64.msi`),
+};
 const appAssets = [
-  ...stageInstaller(nsisDir, 'installer', '.exe', `Netape_${pkg.version}_windows_x64_setup.exe`),
-  ...stageInstaller(wixDir, 'msi', '.msi', `Netape_${pkg.version}_windows_x64.msi`),
+  ...Object.values(updatePackages).flatMap(path => [path, `${path}.sha256`, `${path}.sig`]),
+  writeAppUpdateManifest(output, repository, pkg.version, 'windows-x86_64', updatePackages),
 ];
 const appTag = `v${pkg.version}`;
 if (release(appTag)) throw new Error(`${appTag} already exists. Existing app releases are never overwritten.`);
@@ -109,7 +114,7 @@ gh(['api', `repos/${repository}/commits/${target}`, '--jq', '.sha']);
 
 const plans = [];
 for (const entry of index.plugins) {
-  if (!['ftp', 's3', 'smb'].includes(entry.id) || manifest(entry.id).version !== entry.version) throw new Error('Plugin manifest version mismatch');
+  if (!['ftp', 's3', 'serial', 'smb'].includes(entry.id) || manifest(entry.id).version !== entry.version) throw new Error('Plugin manifest version mismatch');
   const assets = [];
   for (const platform of Object.values(entry.platforms)) {
     const tag = `plugin-${entry.id}-v${entry.version}`;

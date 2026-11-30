@@ -1,3 +1,4 @@
+import type { TerminalTransport } from "../protocols";
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -276,7 +277,7 @@ function SysInfoPop({ info }: { info: SysInfoData }) {
 interface Props {
   sessionId?:           string;
   host?:                Host;
-  transport?:           "ssh" | "telnet";
+  transport?:           TerminalTransport;
   onSystem?:            () => void;
   systemOpen?:          boolean;
   onProperties?:        () => void;
@@ -301,7 +302,7 @@ export default function ServerStatsBar({
   searchOpen, searchQuery, onSearchToggle, onSearchQueryChange, onFindNext, onFindPrev, onSearchClose,
 }: Props) {
   useT();
-  const enabled    = transport !== "telnet";
+  const enabled    = (transport ?? "ssh") === "ssh";
   const stats      = useServerStats(sessionId, enabled);
   const [copied,   setCopied]   = useState(false);
   const [expanded, setExpanded] = useState(true);

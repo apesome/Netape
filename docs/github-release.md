@@ -1,6 +1,6 @@
 # GitHub 创建、打包与发布
 
-主程序和 FTP、SMB、S3 插件都在 [Netape 仓库](https://github.com/apesome/Netape)维护并独立发版。Windows 使用 x64 GNU。macOS 和 Linux 使用各自的原生 runner 构建 x64 和 ARM64。CI 使用 Rust `1.95.0`。
+主程序和 FTP、SMB、S3、Serial 插件都在 [Netape 仓库](https://github.com/apesome/Netape)维护并独立发版。Windows 使用 x64 GNU。macOS 和 Linux 使用各自的原生 runner 构建 x64 和 ARM64。CI 使用 Rust `1.95.0`。
 
 应用从 `1.0.0` 开始发布，首个发行标签为 `v1.0.0`。安装包同时包含项目许可证和合并后的第三方许可文件。
 
@@ -9,6 +9,7 @@
 1. 在 GitHub 创建公开仓库，推送源码到 `main`。
 2. 在 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
 3. 在 **Settings → Secrets and variables → Actions** 添加 `PLUGIN_CATALOG_PRIVATE_KEY`，值为本机 `~/.netape/publisher/catalog-key.pem` 的完整内容。不要提交私钥文件；公钥保存在 `config/plugin-market.json`。
+4. 添加 `TAURI_SIGNING_PRIVATE_KEY`，值为本机 `~/.netape/publisher/updater.key` 的完整内容。如果签名密钥设有密码，再添加 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。更新器公钥保存在 `src-tauri/tauri.conf.json`。后续发布需要使用同一把签名密钥，已安装的客户端用内置公钥校验更新。
 
 也可以用已登录的 GitHub CLI 设置仓库和密钥。以下命令在仓库根目录运行，首次推送前应确认 GitHub 上的同名仓库是空的。
 
@@ -19,6 +20,8 @@ git push -u origin main
 gh api --method POST repos/apesome/Netape/pages -f build_type=workflow
 Get-Content -Raw "$env:USERPROFILE/.netape/publisher/catalog-key.pem" |
   gh secret set PLUGIN_CATALOG_PRIVATE_KEY --repo apesome/Netape
+Get-Content -Raw "$env:USERPROFILE/.netape/publisher/updater.key" |
+  gh secret set TAURI_SIGNING_PRIVATE_KEY --repo apesome/Netape
 ```
 
 ## 之后发布新版本
@@ -26,6 +29,8 @@ Get-Content -Raw "$env:USERPROFILE/.netape/publisher/catalog-key.pem" |
 1. 同步更新根 `Cargo.toml`、`package.json`、`package-lock.json`、`Cargo.lock` 和 `src-tauri/tauri.conf.json` 的应用版本。构建检查通过后提交，发布脚本会核对应用版本是否一致。
 2. 修改了插件时，同步更新对应 crate 的 `Cargo.toml` 与 `plugin.json`。未修改的插件继续使用已经发布的原始包。
 3. 推送源码到 `main`，再推送与应用版本一致的标签。GitHub Actions 先发布 Windows 并部署插件索引，再发布 macOS 和 Linux。
+
+工作流会将签名后的更新包和各平台的 `netape-update-*.json` 一起上传到应用 Release。Windows 的 EXE、MSI 安装版、macOS 的应用和 Linux 的 AppImage 可在「设置 → 关于」下载并安装更新。Linux 的 DEB 安装版通过系统包管理更新。首次从旧版迁移时，需要先安装带更新器的版本。
 
 例如从 `1.0.0` 升到 `1.0.1`，先将根 `Cargo.toml` 中 `[workspace.package]` 的版本和 `src-tauri/tauri.conf.json` 的版本改为 `1.0.1`，然后运行：
 
@@ -61,7 +66,7 @@ Get-ChildItem target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe,
 
 - 应用标签：`v<应用版本>`，包含安装器、SHA-256 与 GitHub 自动提供的对应源码。
 - 插件分别使用 `plugin-ftp-v<版本>`、`plugin-smb-v<版本>` 和 `plugin-s3-v<版本>` 标签，发行页包含归档和 SHA-256。
-- GitHub Pages 同时发布 `plugins/v1/` 和 `plugins/v2/` 的索引及签名。Netape 1.0.0 使用旧索引，新版使用含 S3 的索引。发布任务会同时留存两份索引。
+- GitHub Pages 同时发布 `plugins/v1/`、`plugins/v2/` 和 `plugins/v3/` 的索引及签名，对应 FTP/SMB、增加 S3、再增加 Serial 三代客户端。
 
 已有应用安装包、插件归档不会覆盖；相同名称必须具有相同 SHA-256。修改代码后发布新包时必须提升版本。首次补齐此前缺失的平台可使用下述追加流程。Release 标签对应原始源码提交；后补平台另外附带具体源码提交记录。构建产物还会保存在该次 Actions 的 artifacts 中，便于排查。
 
@@ -95,10 +100,16 @@ npm ci
 node --test tests/*.test.mjs
 npm run build
 cargo test --locked -p netape-plugin-package -p netape-s3
-npm run tauri -- build --target x86_64-pc-windows-gnu --bundles nsis,msi
+$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE/.netape/publisher/updater.key"
+try {
+  npm run tauri -- build --config src-tauri/tauri.release.conf.json --target x86_64-pc-windows-gnu --bundles nsis,msi
+} finally {
+  Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY
+}
 node scripts/plugin-release.mjs pack --id ftp --target x86_64-pc-windows-gnu
 node scripts/plugin-release.mjs pack --id smb --target x86_64-pc-windows-gnu
 node scripts/plugin-release.mjs pack --id s3 --target x86_64-pc-windows-gnu
+node scripts/plugin-release.mjs pack --id serial --target x86_64-pc-windows-gnu
 node scripts/github-release.mjs --prepare
 node scripts/plugin-release.mjs sign --site plugin-release/site
 cargo run --locked -p netape-plugin-package --example verify_release -- config/plugin-market.json plugin-release x86_64-pc-windows-gnu

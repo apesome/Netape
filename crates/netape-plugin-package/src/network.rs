@@ -73,17 +73,18 @@ pub async fn load_catalog(trust: &TrustConfig, cache_path: &Path) -> Result<Cata
 pub async fn load_catalog_with_fallback(
     trust: &TrustConfig,
     cache_path: &Path,
-    fallback_url: &str,
-    fallback_cache: &Path,
+    fallbacks: &[(&str, &Path)],
 ) -> Result<CatalogLoad> {
-    match load_catalog_inner(trust, cache_path).await {
-        Err(LoadError::IndexNotFound(_)) => {
-            let mut fallback = trust.clone();
-            fallback.index_url = fallback_url.to_owned();
-            load_catalog(&fallback, fallback_cache).await
+    let mut result = load_catalog_inner(trust, cache_path).await;
+    let mut fallback = trust.clone();
+    for (url, cache) in fallbacks {
+        if !matches!(result, Err(LoadError::IndexNotFound(_))) {
+            break;
         }
-        result => result.map_err(LoadError::message),
+        fallback.index_url = (*url).to_owned();
+        result = load_catalog_inner(&fallback, cache).await;
     }
+    result.map_err(LoadError::message)
 }
 
 enum LoadError {

@@ -33,10 +33,10 @@ import NoteDialog from "./components/NoteDialog";
 import GlobalTooltip from "./components/Tooltip";
 import GlobalToast, { toast } from "./components/Toast";
 import ConfirmDialog, { useConfirm } from "./components/ConfirmDialog";
-import type { Host, TerminalSettings, SftpSettings, KeywordHighlight } from "./types";
-import { getProtocol, setInstalledPluginProtocols } from "./protocols";
+import { DEFAULT_SERIAL_SETTINGS, type Host, type TerminalSettings, type SftpSettings, type KeywordHighlight } from "./types";
+import { getProtocol, setInstalledPluginProtocols, type TerminalTransport } from "./protocols";
 import { setLang, t as i18nT, useT } from "./i18n";
-import { ABOUT_PROJECT, appUpdateStatus, loadGithubAbout } from "./about";
+import { checkAppUpdate } from "./appUpdater";
 
 // ---------------------------------------------------------------------------
 // Tab model
@@ -56,7 +56,7 @@ interface Tab {
   sshError?: string;     // non-empty = connection failed
   sshCompleting?: boolean; // connection succeeded, animating to 100% before switching
   disconnected?: boolean;  // session dropped after a successful connect
-  transport?: "ssh" | "telnet"; // for "ssh"-kind tabs: which backend transport
+  transport?: TerminalTransport; // for "ssh"-kind tabs: which backend transport
   terminalGeneration?: number;
 }
 
@@ -882,8 +882,8 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    void loadGithubAbout().then(({ latestVersion }) => {
-      if (mounted && latestVersion && appUpdateStatus(ABOUT_PROJECT.version, latestVersion) === "available") {
+    void checkAppUpdate().then(latestVersion => {
+      if (mounted && latestVersion) {
         toast(i18nT("about.updateAvailable", { version: latestVersion }), "info");
       }
     });
@@ -1449,11 +1449,22 @@ export default function App() {
     connectTransport(tabId, "ssh_connect", buildSshParams(host), "ssh_close"),
     [connectTransport]);
 
+  const connectTerminal = useCallback((tabId: string, host: Host, transport: TerminalTransport = "ssh") => {
+    if (transport === "serial") {
+      return connectTransport(tabId, "serial_connect", {
+        port: host.host,
+        settings: host.options.serialComm ?? DEFAULT_SERIAL_SETTINGS,
+        encoding: host.options.encoding,
+      }, "serial_close");
+    }
+    return transport === "telnet" ? connectTelnet(tabId, host) : connectSsh(tabId, host);
+  }, [connectTransport, connectSsh, connectTelnet]);
+
   // Auto-reconnect on session drop: up to 3 attempts with 1 s / 2 s / 3 s
   // delays.  Shows the connecting overlay while retrying; after 3 failures the
   // overlay stays on the error state with the manual reconnect button.
   const autoReconnect = useCallback(async (
-    tabId: string, host: Host, transport: "ssh" | "telnet",
+    tabId: string, host: Host, transport: TerminalTransport,
   ) => {
     let attempt = connectionAttempts.current.get(tabId);
     for (let i = 1; i <= 3; i++) {
@@ -1464,9 +1475,7 @@ export default function App() {
         ? { ...t, sessionId: undefined, sshError: undefined, sshCompleting: false, disconnected: false }
         : t
       ));
-      const ok = transport === "telnet"
-        ? await connectTelnet(tabId, host)
-        : await connectSsh(tabId, host);
+      const ok = await connectTerminal(tabId, host, transport);
       if (connectionAttempts.current.get(tabId) !== (attempt ?? 0) + 1) return;
       attempt = connectionAttempts.current.get(tabId);
       if (ok) return;
@@ -1474,7 +1483,7 @@ export default function App() {
       if (i < 3) await new Promise<void>(r => setTimeout(r, 800));
     }
     // All 3 attempts failed — the overlay already shows sshError + manual reconnect button
-  }, [connectSsh, connectTelnet]);
+  }, [connectTerminal]);
 
   // ---------------------------------------------------------------------------
   // Open host
@@ -1515,9 +1524,8 @@ export default function App() {
       id, kind: "ssh", title: host.name, protocol: host.protocol, host, transport,
     }]);
     setActiveId(id);
-    if (transport === "telnet") connectTelnet(id, host);
-    else connectSsh(id, host);
-  }, [connectSsh, connectTelnet, sftpSettings.pinTab]);
+    void connectTerminal(id, host, transport);
+  }, [connectTerminal, sftpSettings.pinTab]);
 
   // ---------------------------------------------------------------------------
   // Local terminal
@@ -1542,7 +1550,7 @@ export default function App() {
     termCwds.current.delete(id);
     const closingTab = tabs.find((t) => t.id === id);
     if (closingTab?.kind === "ssh" && closingTab.sessionId) {
-      const cmd = closingTab.transport === "telnet" ? "telnet_close" : "ssh_close";
+      const cmd = `${closingTab.transport ?? "ssh"}_close`;
       invoke(cmd, { sessionId: closingTab.sessionId }).catch(() => {});
     }
     termApis.current.delete(id);
@@ -1601,10 +1609,9 @@ export default function App() {
     setTabs(previous => previous.map(item => item.id === id
       ? { ...item, sessionId: undefined, disconnected: false, sshError: undefined, sshCompleting: false } : item));
     try {
-      if (tab.sessionId) await invoke(tab.transport === "telnet" ? "telnet_close" : "ssh_close", { sessionId: tab.sessionId }).catch(() => {});
+      if (tab.sessionId) await invoke(`${tab.transport ?? "ssh"}_close`, { sessionId: tab.sessionId }).catch(() => {});
       if (!tabsRef.current.some(item => item.id === id)) return;
-      if (tab.transport === "telnet") await connectTelnet(id, tab.host);
-      else await connectSsh(id, tab.host);
+      await connectTerminal(id, tab.host, tab.transport);
     } finally { reconnectingTabs.current.delete(id); }
   };
   reconnectCurrentRef.current = () => { void reconnectTab(activeId); };
@@ -1621,8 +1628,7 @@ export default function App() {
       setTabs(previous => [...previous, copy]);
       setActiveId(copyId);
       if (copy.kind === "ssh" && copy.host) {
-        if (copy.transport === "telnet") void connectTelnet(copyId, copy.host);
-        else void connectSsh(copyId, copy.host);
+        void connectTerminal(copyId, copy.host, copy.transport);
       }
       return;
     }
@@ -1715,7 +1721,7 @@ export default function App() {
     setActiveId(SFTP_PIN_ID);
 
     // Auto-connect only when coming from a connected SSH terminal (not telnet)
-    if (current?.kind === "ssh" && current.transport !== "telnet" && current.host && current.sessionId) {
+    if (current?.kind === "ssh" && (current.transport ?? "ssh") === "ssh" && current.host && current.sessionId) {
       // OSC-7 / submitted-command tracking provides the interactive shell's CWD.
       // A separate exec channel's pwd is only a fallback to the login home.
       let startDir = termCwds.current.get(current.id) ?? "";
@@ -1829,7 +1835,7 @@ export default function App() {
         ));
         autoReconnect(tab.id, tab.host, tab.transport ?? "ssh");
       };
-      const sysOpen = rightDrawers[tab.id] === "monitor" && tab.transport !== "telnet";
+      const sysOpen = rightDrawers[tab.id] === "monitor" && (tab.transport ?? "ssh") === "ssh";
       return (
         <div style={{ display: "flex", width: "100%", height: "100%" }}>
           {/* Main column: terminal fills full height, stats bar floats on top */}
@@ -1850,8 +1856,7 @@ export default function App() {
                 setTabs(prev => prev.map(t =>
                   t.id === tab.id ? { ...t, disconnected: false } : t
                 ));
-                if (tab.transport === "telnet") connectTelnet(tab.id, tab.host!);
-                else connectSsh(tab.id, tab.host!);
+                void connectTerminal(tab.id, tab.host!, tab.transport);
               } : undefined}
             />
             {/* Status bar floats over terminal (position:absolute in CSS) */}
@@ -1859,7 +1864,7 @@ export default function App() {
               sessionId={tab.sessionId}
               host={tab.host}
               transport={tab.transport}
-              onSystem={tab.transport !== "telnet" ? () => openRightDrawer(tab.id, "monitor", true) : undefined}
+              onSystem={(tab.transport ?? "ssh") === "ssh" ? () => openRightDrawer(tab.id, "monitor", true) : undefined}
               systemOpen={sysOpen}
               onProperties={() => { void handleTabAction(tab.id, "properties"); }}
               propertiesOpen={rightDrawers[tab.id] === "properties"}
@@ -1894,8 +1899,7 @@ export default function App() {
                     setTabs((prev) => prev.map((t) =>
                       t.id === tab.id ? { ...t, sshError: undefined, sessionId: undefined, sshCompleting: false } : t
                     ));
-                    if (tab.transport === "telnet") connectTelnet(tab.id, tab.host!);
-                    else connectSsh(tab.id, tab.host!);
+                    void connectTerminal(tab.id, tab.host!, tab.transport);
                   }}
                   onClose={() => removeTab(tab.id)}
                 />
@@ -2249,6 +2253,7 @@ export default function App() {
           <>
             <HostDrawerResizer width={hostDrawerWidth} onWidthChange={setHostDrawerWidth} />
             <HostDialog
+              key={hostDialogSeed?.id}
               host={hostDialogSeed}
               hosts={hosts}
               mode="drawer"
@@ -2286,6 +2291,7 @@ export default function App() {
         }}/>}
       {showHostDialog && hostDialogMode !== "drawer" && (
         <HostDialog
+          key={hostDialogSeed?.id}
           host={hostDialogSeed}
           hosts={hosts}
           mode={hostDialogMode}
