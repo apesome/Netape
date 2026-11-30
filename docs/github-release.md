@@ -30,7 +30,7 @@ Get-Content -Raw "$env:USERPROFILE/.netape/publisher/updater.key" |
 2. 修改了插件时，同步更新对应 crate 的 `Cargo.toml` 与 `plugin.json`。未修改的插件继续使用已经发布的原始包。
 3. 推送源码到 `main`，再推送与应用版本一致的标签。GitHub Actions 先发布 Windows 并部署插件索引，再发布 macOS 和 Linux。
 
-工作流会将签名后的更新包和各平台的 `netape-update-*.json` 一起上传到应用 Release。Windows 的 EXE、MSI 安装版、macOS 的应用和 Linux 的 AppImage 可在「设置 → 关于」下载并安装更新。Linux 的 DEB 安装版通过系统包管理更新。首次从旧版迁移时，需要先安装带更新器的版本。
+工作流会将签名后的更新包和各平台的 `netape-update-*.json` 一起上传到应用 Release，并将清单同步到 GitHub Pages 的 `updates/`。客户端优先从 Pages 检查更新，备用清单和安装包从 Release 获取。Windows 的 EXE、MSI 安装版、macOS 的应用和 Linux 的 AppImage 可在「设置 → 关于」下载并安装更新。Linux 的 DEB 安装版通过系统包管理更新。首次从旧版迁移时，需要先安装带更新器的版本。
 
 例如从 `1.0.0` 升到 `1.0.1`，先将根 `Cargo.toml` 中 `[workspace.package]` 的版本和 `src-tauri/tauri.conf.json` 的版本改为 `1.0.1`，然后运行：
 

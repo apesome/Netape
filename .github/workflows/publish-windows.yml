@@ -113,6 +113,9 @@ jobs:
         if: github.ref_type == 'tag' || inputs.publish
         shell: pwsh
         run: node scripts/github-release.mjs --repository $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA
+      - name: Mirror update manifests to Pages
+        if: github.ref_type == 'tag' || inputs.publish
+        run: node scripts/app-update-release.mjs mirror plugin-release/site
       - uses: actions/upload-artifact@v4
         if: always()
         with:

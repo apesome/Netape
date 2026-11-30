@@ -129,6 +129,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLUGIN_CATALOG_PRIVATE_KEY: ${{ secrets.PLUGIN_CATALOG_PRIVATE_KEY }}
         run: node scripts/unix-release.mjs publish
+      - name: Mirror update manifests to Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/app-update-release.mjs mirror plugin-release/site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: plugin-release/site

@@ -80,6 +80,10 @@ jobs:
             if (index.schemaVersion !== 1 || index.expiresAt*1000 <= Date.now()) throw new Error(`Invalid or expired ${version} catalog`);
           }
           JS
+      - name: Mirror update manifests to Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/app-update-release.mjs mirror site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
