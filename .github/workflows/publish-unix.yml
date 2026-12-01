@@ -64,7 +64,7 @@ jobs:
       - name: Test release tooling
         run: |
           node --test tests/*.test.mjs
-          cargo test --locked -p netape-plugin-package -p netape-s3 -p netape-serial
+          cargo test --locked -p netape-plugin-package -p netape-s3 -p netape-serial -p netape-webdav
       - name: Build Linux installers
         if: runner.os == 'Linux'
         env:
@@ -95,6 +95,7 @@ jobs:
           node scripts/plugin-release.mjs pack --id ftp --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
           node scripts/plugin-release.mjs pack --id smb --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
           node scripts/plugin-release.mjs pack --id s3 --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
+          node scripts/plugin-release.mjs pack --id webdav --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
           node scripts/plugin-release.mjs pack --id serial --target '${{ matrix.target }}' --out plugin-release/unix/${{ matrix.target }}/plugins
       - name: Stage installers and checksums
         run: node scripts/unix-release.mjs stage '${{ matrix.target }}'

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 export function pluginCatalogVersions(catalog) {
   const legacy = { ...catalog, plugins: catalog.plugins.filter(plugin => ['FTP', 'SMB'].includes(plugin.protocol)) };
   const previous = { ...catalog, plugins: catalog.plugins.filter(plugin => ['FTP', 'SMB', 'S3'].includes(plugin.protocol)) };
-  return [['v1', legacy], ['v2', previous], ['v3', catalog]];
+  const serial = { ...catalog, plugins: catalog.plugins.filter(plugin => ['FTP', 'SMB', 'S3', 'Serial'].includes(plugin.protocol)) };
+  return [['v1', legacy], ['v2', previous], ['v3', serial], ['v4', catalog]];
 }
 
 export function writePluginCatalogs(site, catalog, privateKey, keyId) {

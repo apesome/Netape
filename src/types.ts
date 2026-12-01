@@ -51,7 +51,7 @@ export interface SerialSettings {
   baudRate: number;
   dataBits: number;
   stopBits: number;
-  parity: "NONE" | "ODD" | "EVEN";
+  parity: "NONE" | "ODD" | "EVEN" | "MARK" | "SPACE";
   flowControl: "NONE" | "HARDWARE" | "SOFTWARE";
 }
 

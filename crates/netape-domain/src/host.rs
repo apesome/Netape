@@ -77,13 +77,18 @@ impl Default for Proxy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SerialParity {
     #[default]
+    #[serde(alias = "None")]
     None,
+    #[serde(alias = "Even")]
     Even,
+    #[serde(alias = "Odd")]
     Odd,
+    #[serde(alias = "Mark")]
     Mark,
+    #[serde(alias = "Space")]
     Space,
 }
 
@@ -92,19 +97,38 @@ pub enum SerialParity {
 pub enum SerialFlowControl {
     #[default]
     None,
+    #[serde(rename = "HARDWARE", alias = "RTS_CTS")]
     RtsCts,
+    #[serde(rename = "SOFTWARE", alias = "XON_XOFF")]
     XonXoff,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialComm {
+    #[serde(default)]
     pub port: String,
     pub baud_rate: u32,
     pub data_bits: u8,
-    pub stop_bits: String,
+    #[serde(deserialize_with = "deserialize_serial_stop_bits")]
+    pub stop_bits: u8,
     pub parity: SerialParity,
     pub flow_control: SerialFlowControl,
+}
+
+fn deserialize_serial_stop_bits<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u8, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StopBits {
+        Number(u8),
+        Legacy(String),
+    }
+    match StopBits::deserialize(deserializer)? {
+        StopBits::Number(bits) => Ok(bits),
+        StopBits::Legacy(bits) => bits.parse().map_err(serde::de::Error::custom),
+    }
 }
 
 impl Default for SerialComm {
@@ -113,7 +137,7 @@ impl Default for SerialComm {
             port: String::new(),
             baud_rate: 9600,
             data_bits: 8,
-            stop_bits: "1".into(),
+            stop_bits: 1,
             parity: SerialParity::None,
             flow_control: SerialFlowControl::None,
         }
@@ -396,6 +420,30 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         let o = local_owner();
         (s, o)
+    }
+
+    #[test]
+    fn serial_profiles_accept_current_form_and_legacy_storage() {
+        use serde_json::{json, to_value};
+        for (parity, flow) in [("MARK", "HARDWARE"), ("SPACE", "SOFTWARE")] {
+            let settings = json!({
+                "baudRate": 9600, "dataBits": 8, "stopBits": 2,
+                "parity": parity, "flowControl": flow
+            });
+            let parsed: SerialComm = serde_json::from_value(settings.clone()).unwrap();
+            let mut expected = settings;
+            expected["port"] = json!("");
+            assert_eq!(to_value(parsed).unwrap(), expected);
+        }
+        let legacy: SerialComm = serde_json::from_value(json!({
+            "port": "COM4", "baudRate": 9600, "dataBits": 8, "stopBits": "1",
+            "parity": "Even", "flowControl": "RTS_CTS"
+        }))
+        .unwrap();
+        let current = to_value(legacy).unwrap();
+        assert_eq!(current["stopBits"], 1);
+        assert_eq!(current["parity"], "EVEN");
+        assert_eq!(current["flowControl"], "HARDWARE");
     }
 
     #[test]

@@ -21,7 +21,7 @@
 | `scripts/plugin-release.mjs` | 生成密钥、打包、计算摘要、生成并签名索引 |
 | `crates/netape-ftp/plugin.json`、`crates/netape-smb/plugin.json`、`crates/netape-s3/plugin.json` | 随源码追踪的发布清单 |
 
-Netape 1.0.2 使用 `plugins/v3/index.json`，支持串口插件。1.0.1 和 1.0.0 分别沿用 `plugins/v2/index.json` 和 `plugins/v1/index.json`。签名文件在同地址追加 `.sig`。市场合并在线条目、本地目录和已安装版本，显示来源、版本和兼容状态，不向低版本提供“更新”。在线失败时明确提示，并使用仍在有效期内、验签通过的缓存。
+新增 WebDAV 的客户端使用 `plugins/v4/index.json`。1.0.2 和 1.0.3 继续使用包含串口的 v3，1.0.1 和 1.0.0 分别沿用 v2、v1。签名文件在同地址追加 `.sig`。市场合并在线条目、本地目录和已安装版本，显示来源、版本和兼容状态，不向低版本提供“更新”。在线失败时使用仍在有效期内、验签通过的缓存。
 
 本地目录查找顺序仍为 `NETAPE_PLUGIN_CATALOG` → 可执行文件旁 `plugins-dist/` → 源码根目录 `plugins-dist/`。安装位置：`~/.netape/plugins/<id>/`。SFTP 内置；FTP 和 SMB 通过插件提供。SMB 在 Windows 上使用系统 SMB 客户端，在 macOS 和 Linux 上直接连接 SMB 2/3 共享，无需系统挂载或安装 Samba 客户端。Netape `1.0.0` 的非 Windows 界面仍隐藏 SMB，需升级主程序。
 

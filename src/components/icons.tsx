@@ -85,6 +85,13 @@ export const FtpFolderIcon = ({ size }: { size?: number }) => (
   </Svg>
 );
 
+export const WebDavFolderIcon = ({ size }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M3 17V6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2H19.5A1.5 1.5 0 0 1 21 8.5V17a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17Z" />
+    <text x="12" y="15.6" textAnchor="middle" fontSize="6" fontWeight="700" fill="currentColor" stroke="none">DAV</text>
+  </Svg>
+);
+
 export const S3Icon = ({ size }: { size?: number }) => (
   <Svg size={size}>
     <ellipse cx="12" cy="5.5" rx="7" ry="2.5" />

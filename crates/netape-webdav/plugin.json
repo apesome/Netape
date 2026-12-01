@@ -1,0 +1,12 @@
+{
+  "id": "webdav",
+  "name": "WebDAV",
+  "version": "1.0.0",
+  "kind": "transfer",
+  "protocol": "WebDAV",
+  "bin": "netape-webdav",
+  "description": "Browse and transfer files on WebDAV servers",
+  "author": "apesome",
+  "capabilities": ["transfer"],
+  "pluginApiVersion": 1
+}

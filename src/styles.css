@@ -2986,6 +2986,35 @@ input[type="number"].hf-ctrl {
   background: rgba(137,180,250,0.12);
 }
 
+.hf-serial-field, .hf-serial-combo { min-width: 0; }
+.hf-serial-combo input.hf-serial-input {
+  width: 100%;
+  min-height: 30px;
+  padding-right: 32px;
+}
+.hf-serial-arrow {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 30px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.hf-serial-arrow:hover:not(:disabled) { color: var(--fg); }
+.hf-serial-arrow:disabled { opacity: 0.45; cursor: default; }
+.hf-serial-combo .is-keyboard-active { background: var(--hover-soft); color: var(--accent); }
+.hf-serial-refresh.hf-key-import {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 1rem;
+}
+.hf-serial-refresh:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.hf-serial-refresh:disabled { opacity: 0.5; cursor: default; }
+.hf-serial-field > .field-hint { margin-top: 4px; overflow-wrap: anywhere; }
+
 .field-hint {
   font-size: 0.73rem;
   color: var(--muted);

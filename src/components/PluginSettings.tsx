@@ -12,7 +12,7 @@ export default function PluginSettings() {
   const [tab, setTab] = useState<"market" | "installed">("market");
   const [installed, setInstalled] = useState<PluginManifest[]>([]);
   const [market, setMarket] = useState<PluginMarketplace | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState<PluginProgress | null>(null);
@@ -37,7 +37,10 @@ export default function PluginSettings() {
         request.current = catalog.value.activeInstall.requestId; setCurrent(catalog.value.activeInstall);
       }
       if (request.current && !catalog.value.activeInstall) { request.current = null; setCurrent(null); setCancelling(false); }
-    } else setLoadError(String(catalog.reason));
+    } else {
+      setMarket(null);
+      setLoadError(String(catalog.reason));
+    }
     setLoading(false);
   }
 
@@ -112,6 +115,7 @@ export default function PluginSettings() {
   const locked = busy || !!current;
   const visibleInstalled = installed.filter(item => pluginSupportedOnPlatform(item.protocol));
   const entries = market?.entries.filter(item => pluginSupportedOnPlatform(item.protocol)) ?? [];
+  const catalogError = loadError || market?.warning;
   const activePlugin = current && (entries.find(entry => entry.id === current.id) ?? installed.find(entry => entry.id === current.id));
   const percent = current ? pluginProgressPercent(current) : null;
   const progress = current && (<div className="plugin-download" role="status" aria-live="polite">
@@ -129,12 +133,10 @@ export default function PluginSettings() {
       </div>
     </div>
     {tab === "market" && <>
-      {loading && <div className="plugins-hint" role="status">{t("plugins.loading")}</div>}
-      {(loadError || market?.warning) && <div className="plugins-notice" role="status">
+      {entries.length === 0 ? loading ? <div className="plugins-hint" role="status">{t("plugins.loading")}</div> : catalogError ? <div className="plugins-notice" role="status">
         <span>{t("plugins.catalogUnavailable")}</span>
-        <details><summary>{t("plugins.errorDetails")}</summary><p>{loadError || market?.warning}</p></details>
-      </div>}
-      {!entries.length && !loading ? <div className="plugins-empty">{t("plugins.marketEmpty")}</div> : <div className="plugins-list">
+        <details><summary>{t("plugins.errorDetails")}</summary><p>{catalogError}</p></details>
+      </div> : <div className="plugins-empty">{t("plugins.marketEmpty")}</div> : <div className="plugins-list">
         {entries.map(entry => {
           const { name, description } = pluginDisplay(entry, t);
           return <div className="plugin-card" key={entry.id}>

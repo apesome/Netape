@@ -114,7 +114,7 @@ gh(['api', `repos/${repository}/commits/${target}`, '--jq', '.sha']);
 
 const plans = [];
 for (const entry of index.plugins) {
-  if (!['ftp', 's3', 'serial', 'smb'].includes(entry.id) || manifest(entry.id).version !== entry.version) throw new Error('Plugin manifest version mismatch');
+  if (!['ftp', 's3', 'serial', 'smb', 'webdav'].includes(entry.id) || manifest(entry.id).version !== entry.version) throw new Error('Plugin manifest version mismatch');
   const assets = [];
   for (const platform of Object.values(entry.platforms)) {
     const tag = `plugin-${entry.id}-v${entry.version}`;
@@ -147,7 +147,7 @@ for (const plan of plans) {
 }
 
 const notes = join(output, `${appTag}.md`);
-writeFileSync(notes, `## Netape ${pkg.version}\n\nWindows x64 installers (GNU target).\n\n- Local terminals, SSH and SFTP file transfers.\n- AI assistant with provider/model selection and usage/balance display.\n- Signed online FTP, SMB and S3 plugin downloads with progress and cancellation.\n- Chinese, English, German and Japanese interfaces.\n\nChoose the setup EXE for standard installation, or the MSI for Windows Installer deployment. Both packages have .sha256 checksums and are not Authenticode-signed. WebView2 Runtime is required.\n\nFTP, SMB and S3 are optional plugins available in separate releases and the in-app plugin market.\n\nSource and build instructions: https://github.com/${repository}/tree/${target}\nLicense: AGPL-3.0.\n`);
+writeFileSync(notes, `## Netape ${pkg.version}\n\nWindows x64 installers (GNU target).\n\n- Local terminals, SSH and SFTP file transfers.\n- AI assistant with provider/model selection and usage/balance display.\n- Signed online plugin downloads with progress and cancellation.\n- Chinese, English, German and Japanese interfaces.\n\nChoose the setup EXE for standard installation, or the MSI for Windows Installer deployment. Both packages have .sha256 checksums and are not Authenticode-signed. WebView2 Runtime is required.\n\nFTP, SMB, S3, Serial and WebDAV are optional plugins available in separate releases and the in-app plugin market.\n\nSource and build instructions: https://github.com/${repository}/tree/${target}\nLicense: AGPL-3.0.\n`);
 gh(['release', 'create', appTag, ...appAssets, '--repo', repository, '--target', target, '--title', `Netape ${pkg.version}`, '--notes-file', notes, '--latest']);
 writeFileSync(join(output, 'site/.nojekyll'), '');
 console.log(`Published https://github.com/${repository}/releases/tag/${appTag}`);

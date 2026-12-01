@@ -414,7 +414,7 @@ interface FileEntry {
 // Transfer backend behind a remote pane tab. "sftp" is built-in; "ftp" is the
 // installable plugin. Commands/events are derived from this so the same UI
 // drives either backend (see rcmd/revt).
-type TransferProvider = "sftp" | "ftp" | "smb" | "s3";
+type TransferProvider = "sftp" | "ftp" | "smb" | "s3" | "webdav";
 
 /** Remote command name for a provider, e.g. ("ftp","list_dir") → "ftp_list_dir". */
 const rcmd = (p: TransferProvider | undefined, op: string) => `${p ?? "sftp"}_${op}`;
@@ -1559,6 +1559,8 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
             })
         : provider === "s3"
           ? await invoke<{ sftp_id: string; home_dir: string }>("s3_open_host", { hostId: host.id })
+        : provider === "webdav"
+          ? await invoke<{ sftp_id: string; home_dir: string }>("webdav_open_host", { hostId: host.id })
         : await invoke<{ sftp_id: string; home_dir: string }>("sftp_open_host", {
             params: {
               host:        host.host,
@@ -1596,7 +1598,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
         sftpStatusUnlisten.current.set(sftpId, ul);
       })();
 
-      const startPath = provider === "s3" ? homeDir : host.options?.sftpDefaultDirectory || sftpSettings.defaultDir || homeDir;
+      const startPath = provider === "s3" || provider === "webdav" ? homeDir : host.options?.sftpDefaultDirectory || sftpSettings.defaultDir || homeDir;
       const label     = host.name || host.host;
       const tab       = { ...makeTab(startPath, label, sftpId), provider, connected: true, hostId: host.id };
 
@@ -2194,7 +2196,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
   const handleRemoteCreateFile = async (tab: PaneTab, setTabs: React.Dispatch<React.SetStateAction<PaneTab[]>>) => {
     if (!tab.sftpId) return;
     const provider = providerOf(tab.sftpId);
-    if (provider !== "sftp" && provider !== "s3") {
+    if (provider !== "sftp" && provider !== "s3" && provider !== "webdav") {
       toast(i18nT("sftp.error.createFileUnsupported", { provider: providerUnsupportedLabel(provider) }));
       return;
     }

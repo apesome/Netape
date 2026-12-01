@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "Netape"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3193,7 +3193,7 @@ dependencies = [
 
 [[package]]
 name = "netape-domain"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "netape-store",
@@ -3215,7 +3215,7 @@ dependencies = [
 
 [[package]]
 name = "netape-plugin-package"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek 2.2.0",
@@ -3234,7 +3234,7 @@ dependencies = [
 
 [[package]]
 name = "netape-protocol"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3253,7 +3253,7 @@ dependencies = [
 
 [[package]]
 name = "netape-pty"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -3282,13 +3282,15 @@ dependencies = [
 
 [[package]]
 name = "netape-serial"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "libc",
  "serde",
  "serde_json",
  "serialport",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3303,7 +3305,7 @@ dependencies = [
 
 [[package]]
 name = "netape-store"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -3319,9 +3321,25 @@ dependencies = [
 
 [[package]]
 name = "netape-terminal"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "netape-webdav"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "httpdate",
+ "percent-encoding",
+ "quick-xml",
+ "reqwest 0.12.4",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

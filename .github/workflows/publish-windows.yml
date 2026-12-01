@@ -73,7 +73,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked -p netape-plugin-package -p netape-s3 -p netape-serial
+          cargo test --locked -p netape-plugin-package -p netape-s3 -p netape-serial -p netape-webdav
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and sign Windows installers
         shell: pwsh
@@ -98,6 +98,8 @@ jobs:
             if ($LASTEXITCODE) { throw 'SMB packaging failed' }
             node scripts/plugin-release.mjs pack --id s3 --target x86_64-pc-windows-gnu
             if ($LASTEXITCODE) { throw 'S3 packaging failed' }
+            node scripts/plugin-release.mjs pack --id webdav --target x86_64-pc-windows-gnu
+            if ($LASTEXITCODE) { throw 'WebDAV packaging failed' }
             node scripts/plugin-release.mjs pack --id serial --target x86_64-pc-windows-gnu
             if ($LASTEXITCODE) { throw 'Serial packaging failed' }
             node scripts/github-release.mjs --prepare --repository $env:GITHUB_REPOSITORY

@@ -12,6 +12,9 @@ pub fn host_list(state: State<'_, AppState>) -> Result<Vec<Host>, String> {
 
 #[tauri::command]
 pub fn host_save(host: Host, state: State<'_, AppState>) -> Result<(), String> {
+    if host.protocol == "WebDAV" && !host.authentication.password.is_empty() {
+        return Err("Save the WebDAV password through the WebDAV host settings".into());
+    }
     HostManager::new(&state.store, &state.owner)
         .add(&host)
         .map_err(|e| e.to_string())
@@ -30,10 +33,12 @@ pub fn host_move(id: String, parent_id: String, ids: Vec<String>, state: State<'
 #[tauri::command]
 pub fn host_remove(id: String, state: State<'_, AppState>) -> Result<(), String> {
     let hosts = HostManager::new(&state.store, &state.owner);
-    let was_s3 = hosts.get(&id).map_err(|e| e.to_string())?.is_some_and(|host| host.protocol == "S3");
+    let previous = hosts.get(&id).map_err(|e| e.to_string())?;
     hosts.remove(&id).map_err(|e| e.to_string())?;
-    if was_s3 {
-        crate::s3::remove_credentials(&id);
+    match previous.as_ref().map(|host| host.protocol.as_str()) {
+        Some("S3") => crate::s3::remove_credentials(&id),
+        Some("WebDAV") => crate::webdav::remove_credentials(&id),
+        _ => {}
     }
     Ok(())
 }

@@ -6,6 +6,8 @@ use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::time::Duration;
 
+mod fixed_parity;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Settings {
@@ -34,26 +36,40 @@ fn open(settings: Settings) -> Result<Box<dyn SerialPort>> {
         2 => StopBits::Two,
         _ => bail!("Stop bits must be 1 or 2"),
     };
-    let parity = match settings.parity.as_str() {
-        "NONE" => Parity::None,
-        "ODD" => Parity::Odd,
-        "EVEN" => Parity::Even,
+    let (parity, fixed_parity) = match settings.parity.as_str() {
+        "NONE" => (Parity::None, None),
+        "ODD" => (Parity::Odd, None),
+        "EVEN" => (Parity::Even, None),
+        "MARK" => (Parity::None, Some(fixed_parity::Mode::Mark)),
+        "SPACE" => (Parity::None, Some(fixed_parity::Mode::Space)),
         _ => bail!("Unsupported serial parity"),
     };
+    #[cfg(not(any(windows, target_os = "linux")))]
+    if fixed_parity.is_some() {
+        bail!("Mark and Space parity are unavailable on this platform");
+    }
     let flow_control = match settings.flow_control.as_str() {
         "NONE" => FlowControl::None,
         "HARDWARE" => FlowControl::Hardware,
         "SOFTWARE" => FlowControl::Software,
         _ => bail!("Unsupported serial flow control"),
     };
-    serialport::new(port, settings.baud_rate)
+    let device = serialport::new(port, settings.baud_rate)
         .data_bits(data_bits)
         .stop_bits(stop_bits)
         .parity(parity)
         .flow_control(flow_control)
         .timeout(Duration::from_millis(50))
-        .open()
-        .with_context(|| format!("Cannot open serial port {port}"))
+        .open_native()
+        .with_context(|| format!("Cannot open serial port {port}"))?;
+    #[cfg(any(windows, target_os = "linux"))]
+    fixed_parity::configure(&device, fixed_parity).with_context(|| {
+        format!(
+            "Cannot configure {} parity on serial port {port}",
+            settings.parity
+        )
+    })?;
+    Ok(Box::new(device))
 }
 
 #[derive(Deserialize)]

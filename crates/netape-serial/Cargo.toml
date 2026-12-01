@@ -1,6 +1,6 @@
 [package]
 name = "netape-serial"
-version = "1.0.0"
+version = "1.0.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,3 +11,9 @@ serde.workspace = true
 serde_json.workspace = true
 base64 = "0.22"
 serialport = { version = "4.10.1", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Devices_Communication", "Win32_Foundation"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

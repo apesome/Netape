@@ -5,6 +5,7 @@ import { getProtocol, useAvailableProtocols, type SectionId } from "../protocols
 import { t, useT } from "../i18n";
 import CustomSelect from "./CustomSelect";
 import PasswordField from "./PasswordField";
+import SerialPortField from "./SerialPortField";
 
 // ── Section nav icons (match each tab's meaning) ──
 const svgProps = {
@@ -176,6 +177,11 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
   }
 
   const serialSettings = form.options.serialComm ?? DEFAULT_SERIAL_SETTINGS;
+  const serialPlatform = (navigator.platform || navigator.userAgent).toLowerCase();
+  const serialWindows = serialPlatform.includes("win");
+  const serialParities: SerialSettings["parity"][] = ["NONE", "ODD", "EVEN"];
+  if (serialWindows || serialPlatform.includes("linux")) serialParities.push("MARK", "SPACE");
+  if (!serialParities.includes(serialSettings.parity)) serialParities.push(serialSettings.parity);
   const setSerial = <K extends keyof SerialSettings>(key: K, value: SerialSettings[K]) =>
     setForm(previous => ({
       ...previous,
@@ -295,6 +301,17 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
       return;
     }
     if (form.protocol === "SMB" && !extra("smbShare").trim()) { setError(t("host.dialog.shareRequired")); return; }
+    if (form.protocol === "WebDAV") {
+      try {
+        const endpoint = new URL(form.host.trim());
+        if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password
+          || endpoint.search || endpoint.hash || form.username.includes(":")
+          || (!form.username.trim() && form.authentication.password)) throw new Error();
+      } catch {
+        setError(t("host.dialog.webdav.invalid"));
+        return;
+      }
+    }
     if (form.protocol === "S3") {
       if (!extra("s3Bucket").trim() || !form.username.trim() || !form.authentication.password) {
         setError(t("host.dialog.s3.required"));
@@ -312,6 +329,10 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
           host: { ...host, authentication: { ...host.authentication, password: "" }, options: { ...host.options, extras } },
           credentials: secretAccessKey ? { secretAccessKey, sessionToken: s3SessionToken } : null,
         });
+      } else if (host.protocol === "WebDAV") {
+        host.createDate ||= form.updateDate || host.updateDate;
+        const password = host.authentication.password;
+        await invoke("webdav_save_host", { host: { ...host, authentication: { ...host.authentication, password: "" } }, password });
       } else {
         if (host.protocol === "Serial") {
           host.createDate ||= form.updateDate || host.updateDate;
@@ -337,6 +358,11 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
       next.username = "";
       next.authentication = { type: "Password", password: "" };
       next.options = { ...form.options, extras };
+    }
+    if (p === "WebDAV" || form.protocol === "WebDAV") {
+      next.host = "";
+      next.username = "";
+      next.authentication = { type: "Password", password: "" };
     }
     if (nextDef && (form.port === 0 || form.port === prevDef?.defaultPort)) {
       next.port = nextDef.defaultPort;
@@ -475,20 +501,10 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
 
                 {form.protocol === "Serial" && (<>
                   <label className="hf-lbl" htmlFor="hf-serial-port">{t("host.dialog.serial.port")}</label>
-                  <div>
-                    <input id="hf-serial-port" className="hf-ctrl" list="hf-serial-port-list"
-                      value={form.host} onChange={event => set("host", event.target.value)}
-                      placeholder={navigator.platform.toLowerCase().includes("win") ? "COM3" : "/dev/ttyUSB0"} spellCheck={false} />
-                    <datalist id="hf-serial-port-list">
-                      {serialPorts.map(port => <option key={port} value={port} />)}
-                    </datalist>
-                    {!readOnly && <>
-                      <button type="button" className="btn-secondary" disabled={serialScan.running} onClick={() => void scanSerialPorts()}>
-                        {t(serialScan.running ? "host.dialog.serial.scanning" : "host.dialog.serial.scan")}
-                      </button>
-                      {serialScan.message && <div role="status">{serialScan.message}</div>}
-                    </>}
-                  </div>
+                  <SerialPortField id="hf-serial-port" value={form.host} onChange={value => set("host", value)}
+                    ports={serialPorts} scanning={serialScan.running} message={serialScan.message}
+                    onScan={() => void scanSerialPorts()} disabled={readOnly}
+                    placeholder={serialWindows ? "COM3" : serialPlatform.includes("mac") ? "/dev/cu.usbserial" : "/dev/ttyUSB0"} />
                   <label className="hf-lbl" htmlFor="hf-serial-baud">{t("host.dialog.serial.baud")}</label>
                   <input id="hf-serial-baud" className="hf-ctrl" type="number" min={1} max={4294967295}
                     value={serialSettings.baudRate || ""} onChange={event => setSerial("baudRate", Number(event.target.value))} />
@@ -503,7 +519,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                   <label className="hf-lbl" htmlFor="hf-serial-parity">{t("host.dialog.serial.parity")}</label>
                   <CustomSelect id="hf-serial-parity" className="hf-ctrl" value={serialSettings.parity}
                     onChange={value => setSerial("parity", value as SerialSettings["parity"])}
-                    options={["NONE", "ODD", "EVEN"].map(value => ({ value, label: t(`host.dialog.serial.${value.toLowerCase()}`) }))} />
+                    options={serialParities.map(value => ({ value, label: t(`host.dialog.serial.${value.toLowerCase()}`) }))} />
                   <label className="hf-lbl" htmlFor="hf-serial-flow">{t("host.dialog.serial.flow")}</label>
                   <CustomSelect id="hf-serial-flow" className="hf-ctrl" value={serialSettings.flowControl}
                     onChange={value => setSerial("flowControl", value as SerialSettings["flowControl"])}
@@ -536,6 +552,13 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                       onChange={(e) => set("port", Number(e.target.value))}
                       min={1} max={65535} />
                   </div>
+                </>)}
+
+                {form.protocol === "WebDAV" && (<>
+                  <label className="hf-lbl" htmlFor="hf-webdav-url">{t("host.dialog.webdav.url")}</label>
+                  <input id="hf-webdav-url" className="hf-ctrl" value={form.host}
+                    onChange={event => set("host", event.target.value)}
+                    placeholder="https://example.com/dav/" autoComplete="off" spellCheck={false} />
                 </>)}
 
                 {def.needsUsername && (<>

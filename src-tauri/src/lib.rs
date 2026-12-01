@@ -12,6 +12,7 @@ mod shells_cmd;
 mod ftp;
 mod smb;
 mod s3;
+mod webdav;
 mod highlight_cmd;
 mod hosts;
 mod keymgr_cmd;
@@ -367,6 +368,17 @@ pub fn run() {
             s3::s3_close,
             s3::s3_download,
             s3::s3_upload,
+            webdav::webdav_open_host,
+            webdav::webdav_save_host,
+            webdav::webdav_list_dir,
+            webdav::webdav_stat,
+            webdav::webdav_mkdir,
+            webdav::webdav_create_file,
+            webdav::webdav_rename,
+            webdav::webdav_remove,
+            webdav::webdav_close,
+            webdav::webdav_download,
+            webdav::webdav_upload,
         ])
         .build(tauri::tauri_build_context!())
         .expect("error while building Netape")

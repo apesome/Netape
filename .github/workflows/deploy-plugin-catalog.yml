@@ -67,9 +67,9 @@ jobs:
           import {existsSync, readFileSync} from 'node:fs';
           import {createPublicKey, verify} from 'node:crypto';
           const trust = JSON.parse(readFileSync('config/plugin-market.json', 'utf8'));
-          for (const version of ['v1', 'v2', 'v3']) {
+          for (const version of ['v1', 'v2', 'v3', 'v4']) {
             const base = `site/plugins/${version}/index.json`;
-            if (version === 'v3' && !existsSync(base)) continue;
+            if (['v3', 'v4'].includes(version) && !existsSync(base)) continue;
             const bytes = readFileSync(base);
             const index = JSON.parse(bytes);
             const signature = JSON.parse(readFileSync(`${base}.sig`, 'utf8'));

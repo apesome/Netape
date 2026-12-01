@@ -1,5 +1,5 @@
 import { createElement, useSyncExternalStore, type ReactNode } from "react";
-import { SshIcon, TelnetIcon, LocalIcon, WslIcon, FtpFolderIcon, SmbFolderIcon, S3Icon } from "./components/icons";
+import { SshIcon, TelnetIcon, LocalIcon, WslIcon, FtpFolderIcon, SmbFolderIcon, S3Icon, WebDavFolderIcon } from "./components/icons";
 
 // Central protocol registry — the single source of truth for everything a
 // protocol contributes to the UI: how its host is opened/connected, which
@@ -29,7 +29,7 @@ export type TerminalTransport = "ssh" | "telnet" | "serial";
 export type TabPlan =
   | { kind: "local" }
   | { kind: "ssh"; transport: TerminalTransport }
-  | { kind: "transfer"; provider: "ftp" | "smb" | "s3" }
+  | { kind: "transfer"; provider: "ftp" | "smb" | "s3" | "webdav" }
   | { kind: "unsupported" };
 
 export interface ProtocolDef {
@@ -172,6 +172,22 @@ export const PROTOCOLS: ProtocolDef[] = [
     needsUsername: false,
     showAuth: false,
     showWslDistro: false,
+    requiresPlugin: true,
+    canTransfer: true,
+  },
+  {
+    id: "WebDAV",
+    label: "WebDAV",
+    filterLabel: "WebDAV",
+    icon: createElement(WebDavFolderIcon),
+    defaultPort: 0,
+    tab: { kind: "transfer", provider: "webdav" },
+    sections: ["general"],
+    needsHostField: false,
+    needsUsername: true,
+    showAuth: false,
+    showWslDistro: false,
+    showPassword: true,
     requiresPlugin: true,
     canTransfer: true,
   },

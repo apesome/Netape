@@ -1,7 +1,7 @@
 {
   "id": "serial",
   "name": "Serial",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "terminal",
   "protocol": "Serial",
   "bin": "netape-serial",

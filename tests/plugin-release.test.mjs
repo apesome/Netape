@@ -22,14 +22,18 @@ test('publishing tools package immutable target archives and sign exact index by
     }
     run('pack','--id','s3','--target','x86_64-pc-windows-gnu','--no-build','--binary',binary,'--notices',notices,'--out',out);
     run('pack','--id','serial','--target','x86_64-pc-windows-gnu','--no-build','--binary',binary,'--notices',notices,'--out',out);
+    run('pack','--id','webdav','--target','x86_64-pc-windows-gnu','--no-build','--binary',binary,'--notices',notices,'--out',out);
     const indexPath=join(out,'index.json'), bytes=readFileSync(indexPath), index=JSON.parse(bytes);
-    assert.equal(index.plugins.length,3); assert.equal(index.plugins[0].version,'1.0.0');
+    assert.equal(index.plugins.length,4); assert.equal(index.plugins[0].version,'1.0.0');
     const serial=index.plugins.find(entry=>entry.id==='serial');
     assert.equal(serial.minAppVersion,'1.0.2');
     assert.equal(serial.kind,'terminal');
     const s3=index.plugins.find(entry=>entry.id==='s3');
     assert.equal(s3.minAppVersion,'1.0.1');
     assert.ok(s3.platforms['x86_64-pc-windows-gnu'].url.includes('/plugin-s3-v1.0.1/'));
+    const webdav=index.plugins.find(entry=>entry.id==='webdav');
+    assert.equal(webdav.minAppVersion,'1.0.4');
+    assert.equal(webdav.protocol,'WebDAV');
     for(const [target,artifact]of Object.entries(index.plugins[0].platforms)) {
       const name=artifact.url.split('/').at(-1), file=readFileSync(join(out,name));
       assert.equal(artifact.size,file.length);assert.equal(artifact.sha256,createHash('sha256').update(file).digest('hex'));
@@ -42,7 +46,7 @@ test('publishing tools package immutable target archives and sign exact index by
     const envelope=JSON.parse(readFileSync(indexPath+'.sig','utf8'));
     assert.ok(verify(null,bytes,createPublicKey(readFileSync(key)),Buffer.from(envelope.signature,'base64')));
     assert.ok(!verify(null,Buffer.concat([bytes,Buffer.from(' ')]),createPublicKey(readFileSync(key)),Buffer.from(envelope.signature,'base64')));
-    for (const [version, ids] of [['v1',['ftp']], ['v2',['ftp','s3']], ['v3',['ftp','s3','serial']]]) {
+    for (const [version, ids] of [['v1',['ftp']], ['v2',['ftp','s3']], ['v3',['ftp','s3','serial']], ['v4',['ftp','s3','serial','webdav']]]) {
       const path=join(site,'plugins',version,'index.json');
       const catalog=readFileSync(path);
       const signed=JSON.parse(readFileSync(path+'.sig'));

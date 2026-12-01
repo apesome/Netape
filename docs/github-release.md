@@ -1,6 +1,6 @@
 # GitHub 创建、打包与发布
 
-主程序和 FTP、SMB、S3、Serial 插件都在 [Netape 仓库](https://github.com/apesome/Netape)维护并独立发版。Windows 使用 x64 GNU。macOS 和 Linux 使用各自的原生 runner 构建 x64 和 ARM64。CI 使用 Rust `1.95.0`。
+主程序和 FTP、SMB、S3、Serial、WebDAV 插件都在 [Netape 仓库](https://github.com/apesome/Netape)维护并独立发版。Windows 使用 x64 GNU。macOS 和 Linux 使用各自的原生 runner 构建 x64 和 ARM64。CI 使用 Rust `1.95.0`。
 
 应用从 `1.0.0` 开始发布，首个发行标签为 `v1.0.0`。安装包同时包含项目许可证和合并后的第三方许可文件。
 
@@ -62,15 +62,15 @@ Get-ChildItem target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe,
               target/x86_64-pc-windows-gnu/release/bundle/msi/*.msi
 ```
 
-工作流执行测试，构建 NSIS EXE 和 WiX MSI，打包 FTP、SMB 和 S3。对于已发布的插件版本，工作流复用原有文件。索引经过签名和校验后随应用发布。
+工作流执行测试，构建 NSIS EXE 和 WiX MSI，打包插件。对于已发布的插件版本，工作流复用原有文件。索引经过签名和校验后随应用发布。
 
 - 应用标签：`v<应用版本>`，包含安装器、SHA-256 与 GitHub 自动提供的对应源码。
-- 插件分别使用 `plugin-ftp-v<版本>`、`plugin-smb-v<版本>` 和 `plugin-s3-v<版本>` 标签，发行页包含归档和 SHA-256。
-- GitHub Pages 同时发布 `plugins/v1/`、`plugins/v2/` 和 `plugins/v3/` 的索引及签名，对应 FTP/SMB、增加 S3、再增加 Serial 三代客户端。
+- 插件使用 `plugin-<插件 ID>-v<版本>` 标签，发行页包含归档和 SHA-256。
+- GitHub Pages 同时发布 `plugins/v1/` 至 `plugins/v4/` 的签名索引：从 FTP/SMB 开始，逐代加入 S3、Serial 和 WebDAV。
 
 已有应用安装包、插件归档不会覆盖；相同名称必须具有相同 SHA-256。修改代码后发布新包时必须提升版本。首次补齐此前缺失的平台可使用下述追加流程。Release 标签对应原始源码提交；后补平台另外附带具体源码提交记录。构建产物还会保存在该次 Actions 的 artifacts 中，便于排查。
 
-安装器暂未配置 Windows Authenticode 签名。FTP/SMB 在线目录按完整 Rust target 匹配。Windows 使用 `x86_64-pc-windows-gnu`，macOS 和 Linux 使用下表的目标。
+安装器暂未配置 Windows Authenticode 签名。在线插件目录按完整 Rust target 匹配。Windows 使用 `x86_64-pc-windows-gnu`，macOS 和 Linux 使用下表的目标。
 
 EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和侧栏。MSI 的产品图标、横幅和欢迎页使用相同品牌素材。素材位于 `src-tauri/installer/`，路径在 `src-tauri/tauri.conf.json` 中配置。MSI 文件在资源管理器里显示的图标由 Windows 的文件类型关联决定。
 
@@ -85,7 +85,7 @@ EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和�
 | ubuntu-22.04 | x86_64-unknown-linux-gnu | DEB、AppImage |
 | ubuntu-24.04-arm | aarch64-unknown-linux-gnu | DEB、AppImage |
 
-发布器验证每个平台的源码提交、版本、文件大小及 SHA-256，向当前应用 Release 追加安装器、校验文件和 `.build.json` 源码记录。FTP 和 SMB 向同版本插件 Release 追加缺失的平台，且会核对已发布归档与校验文件后复用。合并目录前从 Pages 下载并验签，合并时保留 Windows 记录，再签名部署至 Pages。请先等 Windows 发布的 Pages 部署成功。
+发布器验证每个平台的源码提交、版本、文件大小及 SHA-256，向当前应用 Release 追加安装器、校验文件和 `.build.json` 源码记录。同版本插件 Release 会追加缺失的平台，已发布归档经校验后复用。合并目录前从 Pages 下载并验签，合并时保留 Windows 记录，再签名部署至 Pages。请先等 Windows 发布的 Pages 部署成功。
 
 Linux x64 以 Ubuntu 22.04 为基础，ARM64 以 Ubuntu 24.04 为基础，需要 WebKitGTK 4.1。macOS 安装包未使用 Developer ID 签名或公证。CI 检查原生编译和打包，不等同于在各系统上完成交互式终端、SSH 和文件传输测试。
 

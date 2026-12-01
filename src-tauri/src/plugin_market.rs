@@ -16,6 +16,7 @@ fn trust() -> Result<TrustConfig, String> {
 }
 const TARGET: &str = env!("NETAPE_BUILD_TARGET");
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const SERIAL_INDEX: &str = "https://apesome.github.io/Netape/plugins/v3/index.json";
 const PREVIOUS_INDEX: &str = "https://apesome.github.io/Netape/plugins/v2/index.json";
 const LEGACY_INDEX: &str = "https://apesome.github.io/Netape/plugins/v1/index.json";
 
@@ -121,8 +122,9 @@ pub async fn plugins_marketplace(
     let cache_dir = plugins.parent().unwrap();
     let (remote, from_cache, warning) = match load_catalog_with_fallback(
         &trust,
-        &cache_dir.join("plugin-market-v3-cache.json"),
+        &cache_dir.join("plugin-market-v4-cache.json"),
         &[
+            (SERIAL_INDEX, &cache_dir.join("plugin-market-v3-cache.json")),
             (PREVIOUS_INDEX, &cache_dir.join("plugin-market-v2-cache.json")),
             (LEGACY_INDEX, &cache_dir.join("plugin-market-cache.json")),
         ],
