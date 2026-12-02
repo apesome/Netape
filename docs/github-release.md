@@ -74,6 +74,12 @@ Get-ChildItem target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe,
 
 EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和侧栏。MSI 的产品图标、横幅和欢迎页使用相同品牌素材。素材位于 `src-tauri/installer/`，路径在 `src-tauri/tauri.conf.json` 中配置。MSI 文件在资源管理器里显示的图标由 Windows 的文件类型关联决定。
 
+## CNB 下载镜像
+
+[Netape 的 CNB 仓库](https://cnb.cool/apesome/Netape)提供安装包镜像。GitHub Actions 的 **Mirror Netape release to CNB** 在发布流程成功后同步，也可手动填写版本标签补发。发布前把同一个源码标签同步到 CNB。GitHub 仓库的 Actions Secret `CNB_TOKEN` 需要该 CNB 仓库的 Release 读写权限。
+
+镜像复用 GitHub 已发布的安装包和签名。CNB 更新清单在对应安装包上传后再发布。包含 CNB 地址的新客户端在 GitHub 来源不可用时可以向 CNB 检查更新。
+
 ## macOS 和 Linux 发布
 
 先完成 Windows 发布以创建应用 Release 和插件 Release，再运行 **Actions → Publish macOS and Linux release**。四个目标全部构建成功后才执行发布；取消 `publish` 仅保留构建产物。

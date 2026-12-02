@@ -1,0 +1,42 @@
+name: Mirror Netape release to CNB
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable version tag or latest
+        default: latest
+        type: string
+  workflow_run:
+    workflows: [Publish Windows release, Publish macOS and Linux release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netape-cnb-release-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Mirror signed installation packages and update manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          MIRROR_TAG: ${{ inputs.tag || 'latest' }}
+        run: node scripts/cnb-release.mjs "$MIRROR_TAG"

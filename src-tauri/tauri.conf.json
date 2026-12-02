@@ -8,7 +8,8 @@
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdEN0QzQTJFODM2NDI3MkEKUldRcUoyU0RManA5ZlVzUldxR1hZaEdBKy9jVG5wZWZJQkppUWZnNWc1VnVoQXhENVJDZHg1WUwK",
       "endpoints": [
         "https://apesome.github.io/Netape/updates/netape-update-{{target}}-{{arch}}.json",
-        "https://github.com/apesome/Netape/releases/latest/download/netape-update-{{target}}-{{arch}}.json"
+        "https://github.com/apesome/Netape/releases/latest/download/netape-update-{{target}}-{{arch}}.json",
+        "https://cnb.cool/apesome/Netape/-/releases/latest/download/netape-update-{{target}}-{{arch}}.json"
       ]
     }
   },
