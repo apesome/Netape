@@ -78,8 +78,7 @@ EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和�
 
 [Netape 的 CNB 仓库](https://cnb.cool/apesome/Netape)提供安装包镜像。GitHub Actions 的 **Mirror Netape release to CNB** 在发布流程成功后同步，也可手动填写版本标签补发。
 
-- `CNB_TOKEN` 使用指定到 `apesome/Netape` 的 CNB 访问令牌，授予 `repo-release` 读写权限，用来发布镜像。
-- `CNB_GIT_TOKEN` 使用同一仓库的另一枚 CNB 访问令牌，授予 `repo-code` 读写权限，用来在镜像前自动推送对应的源码标签。若未配置此 Secret，可先手动推送标签再运行镜像。
+在 GitHub Actions 中配置一个 `CNB_TOKEN` Secret。对应的 CNB 访问令牌限定在 `apesome/Netape` 仓库，授予 `repo-code` 和 `repo-release` 读写权限。镜像任务用同一枚令牌推送源码标签和发布安装包。
 
 镜像复用 GitHub 已发布的安装包和签名。CNB 更新清单在对应安装包上传后再发布。包含 CNB 地址的新客户端在 GitHub 来源不可用时可以向 CNB 检查更新。
 

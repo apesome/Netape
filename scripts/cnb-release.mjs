@@ -41,13 +41,11 @@ function refAt(remote, tag) {
   return entries.get(`refs/tags/${tag}^{}`) ?? entries.get(`refs/tags/${tag}`);
 }
 
-function syncCnbTag(tag, githubSha) {
+function syncCnbTag(tag, githubSha, token) {
   const cnbSha = refAt(cnbRemote, tag);
   if (githubSha === cnbSha) return;
   if (cnbSha) throw new Error(`CNB tag ${tag} points to another commit`);
 
-  const token = process.env.CNB_GIT_TOKEN?.trim();
-  if (!token) throw new Error(`Set CNB_GIT_TOKEN or push ${tag} to ${cnbRemote} before mirroring`);
   const tagRef = `refs/tags/${tag}`;
   const localSha = execFileSync('git', ['rev-parse', '--verify', `${tagRef}^{commit}`], {
     encoding: 'utf8', windowsHide: true,
@@ -137,7 +135,7 @@ async function publish(tag, token) {
   if (!stableTag.test(tag) || release.draft || release.prerelease) throw new Error('Expected a published stable release');
   const githubSha = refAt(`https://github.com/${githubRepo}.git`, tag);
   if (!githubSha) throw new Error(`GitHub does not have the published tag ${tag}`);
-  syncCnbTag(tag, githubSha);
+  syncCnbTag(tag, githubSha, token);
   const assets = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${githubRepo}/releases/${release.id}/assets?per_page=100`])).flat()
     .filter(asset => asset.state === 'uploaded');
   if (assets.some(({ name }) => !/^[\w.-]+$/.test(name) || name === '.' || name === '..')) {

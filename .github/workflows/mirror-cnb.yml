@@ -39,6 +39,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
-          CNB_GIT_TOKEN: ${{ secrets.CNB_GIT_TOKEN }}
           MIRROR_TAG: ${{ inputs.tag || 'latest' }}
         run: node scripts/cnb-release.mjs "$MIRROR_TAG"
