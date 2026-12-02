@@ -107,6 +107,18 @@ const appAssets = [
   writeAppUpdateManifest(output, repository, pkg.version, 'windows-x86_64', updatePackages),
 ];
 const appTag = `v${pkg.version}`;
+let appReleaseTarget = ['--target', target];
+if (process.env.GITHUB_REF_TYPE === 'tag') {
+  if (process.env.GITHUB_REF_NAME !== appTag) throw new Error(`Expected the published Git tag ${appTag}`);
+  const { object } = JSON.parse(gh(['api', `repos/${repository}/git/ref/tags/${appTag}`]));
+  const tagTarget = object.type === 'tag'
+    ? JSON.parse(gh(['api', `repos/${repository}/git/tags/${object.sha}`])).object
+    : object;
+  if (tagTarget.type !== 'commit' || tagTarget.sha !== target) {
+    throw new Error(`Published Git tag ${appTag} does not point to the built commit`);
+  }
+  appReleaseTarget = ['--verify-tag'];
+}
 if (release(appTag)) throw new Error(`${appTag} already exists. Existing app releases are never overwritten.`);
 const identity = JSON.parse(gh(['repo', 'view', repository, '--json', 'nameWithOwner,isEmpty']));
 if (identity.isEmpty) throw new Error('Push the source commit before publishing');
@@ -148,7 +160,7 @@ for (const plan of plans) {
 
 const notes = join(output, `${appTag}.md`);
 writeFileSync(notes, `## Netape ${pkg.version}\n\nWindows x64 installers (GNU target).\n\n- Local terminals, SSH and SFTP file transfers.\n- AI assistant with provider/model selection and usage/balance display.\n- Signed online plugin downloads with progress and cancellation.\n- Chinese, English, German and Japanese interfaces.\n\nChoose the setup EXE for standard installation, or the MSI for Windows Installer deployment. Both packages have .sha256 checksums and are not Authenticode-signed. WebView2 Runtime is required.\n\nFTP, SMB, S3, Serial and WebDAV are optional plugins available in separate releases and the in-app plugin market.\n\nSource and build instructions: https://github.com/${repository}/tree/${target}\nLicense: AGPL-3.0.\n`);
-gh(['release', 'create', appTag, ...appAssets, '--repo', repository, '--target', target, '--title', `Netape ${pkg.version}`, '--notes-file', notes, '--latest']);
+gh(['release', 'create', appTag, ...appAssets, '--repo', repository, ...appReleaseTarget, '--title', `Netape ${pkg.version}`, '--notes-file', notes, '--latest']);
 writeFileSync(join(output, 'site/.nojekyll'), '');
 console.log(`Published https://github.com/${repository}/releases/tag/${appTag}`);
 console.log('Deploy plugin-release/site to GitHub Pages after the release download checks succeed.');
