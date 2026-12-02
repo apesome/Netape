@@ -12,7 +12,10 @@ type UpdateState =
 let state: UpdateState = { phase: "idle" };
 let update: Update | null = null;
 let pendingCheck: Promise<string | null> | null = null;
+let autoDownload: boolean | undefined;
 const listeners = new Set<() => void>();
+const autoDownloadKey = "Setting.Update.autoDownload";
+const backgroundCheckInterval = 10 * 60 * 1000;
 
 function setState(next: UpdateState) {
   state = next;
@@ -28,26 +31,89 @@ export function useAppUpdate() {
   return useSyncExternalStore(subscribe, () => state);
 }
 
-export function checkAppUpdate(): Promise<string | null> {
+export function useAutoDownloadUpdates() {
+  return useSyncExternalStore(subscribe, () => autoDownload);
+}
+
+export async function saveAutoDownloadUpdates(enabled: boolean) {
+  await invoke("settings_set", { key: autoDownloadKey, value: String(enabled) });
+  autoDownload = enabled;
+  listeners.forEach(listener => listener());
+  if (enabled) void downloadAppUpdate();
+}
+
+export function startBackgroundAppUpdates() {
+  let lastAttempt = -Infinity;
+  let timer: number;
+  let stopped = false;
+
+  const checkAndDownload = async () => {
+    if (["unsupported", "downloading", "verifying", "ready", "installing"].includes(state.phase)) return;
+    await checkAppUpdate(true);
+    if (!stopped && autoDownload) await downloadAppUpdate();
+  };
+
+  const checkInBackground = () => {
+    const now = Date.now();
+    const elapsed = now - lastAttempt;
+    const due = elapsed < 0 || elapsed >= backgroundCheckInterval;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(checkInBackground, due ? backgroundCheckInterval : backgroundCheckInterval - elapsed);
+    if (due) {
+      lastAttempt = now;
+      void checkAndDownload();
+    }
+  };
+  const onVisibilityChange = () => {
+    if (!document.hidden) checkInBackground();
+  };
+
+  void invoke<string | null>("settings_get", { key: autoDownloadKey })
+    .catch(() => null)
+    .then(value => {
+      if (stopped) return;
+      autoDownload = value === "true";
+      listeners.forEach(listener => listener());
+      checkInBackground();
+      window.addEventListener("focus", checkInBackground);
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    });
+  return () => {
+    stopped = true;
+    window.clearTimeout(timer);
+    window.removeEventListener("focus", checkInBackground);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  };
+}
+
+export function checkAppUpdate(background = false): Promise<string | null> {
   if (pendingCheck) return pendingCheck;
   if (["downloading", "verifying", "ready", "installing"].includes(state.phase)) {
     return Promise.resolve(null);
   }
-  setState({ phase: "checking" });
+  const keepAvailable = background && state.phase === "available";
+  if (!keepAvailable) setState({ phase: "checking" });
   pendingCheck = (async () => {
     try {
       const previous = update;
-      update = null;
-      if (previous) await previous.close();
-      if (!await invoke<boolean>("app_update_supported")) {
+      if (!keepAvailable && !await invoke<boolean>("app_update_supported")) {
+        update = null;
+        void previous?.close().catch(() => {});
         setState({ phase: "unsupported" });
         return null;
       }
-      update = await check({ timeout: 12000 });
+      const candidate = await check({ timeout: 12000 });
+      // A background refresh must not replace a package the user is downloading.
+      if (keepAvailable && (state.phase !== "available" || candidate?.version === previous?.version)) {
+        void candidate?.close().catch(() => {});
+        return previous?.version ?? null;
+      }
+      update = candidate;
+      void previous?.close().catch(() => {});
       setState(update ? { phase: "available", version: update.version } : { phase: "current" });
       return update?.version ?? null;
     } catch (error) {
-      setState({ phase: "error", operation: "checkFailed", error: String(error) });
+      if (!keepAvailable) setState({ phase: "error", operation: "checkFailed", error: String(error) });
       return null;
     } finally {
       pendingCheck = null;
@@ -78,6 +144,7 @@ export async function downloadAppUpdate() {
     setState({ phase: "ready", version });
   } catch (error) {
     setState({ phase: "error", operation: "downloadFailed", error: String(error) });
+    return false;
   }
 }
 
@@ -93,5 +160,6 @@ export async function installAppUpdate() {
     await relaunch();
   } catch (error) {
     setState({ phase: "error", operation: "installFailed", error: String(error) });
+    return false;
   }
 }

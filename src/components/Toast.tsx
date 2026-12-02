@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { downloadAppUpdate, installAppUpdate, useAppUpdate } from "../appUpdater";
+import { useT } from "../i18n";
 
 export type ToastType = "error" | "success" | "warning" | "info";
 
@@ -54,6 +56,41 @@ function ToastItemEl({ item, onDismiss }: { item: ToastItem; onDismiss: () => vo
   );
 }
 
+function AppUpdateNotice() {
+  const t = useT();
+  const update = useAppUpdate();
+  const [dismissed, setDismissed] = useState<Partial<Record<"available" | "ready", string>>>({});
+  if (!("version" in update)) return null;
+  const { phase, version } = update;
+  const canAct = phase === "available" || phase === "ready";
+  if (canAct && dismissed[phase] === version) return null;
+
+  const ready = phase === "ready" || phase === "installing";
+  const description = phase === "available" ? "about.updater.downloadPrompt"
+    : phase === "ready" ? "about.updater.restartPrompt" : `about.updater.${phase}`;
+  const act = async () => {
+    const result = ready ? await installAppUpdate() : await downloadAppUpdate();
+    if (result === false) toast(t(ready ? "about.updater.installFailed" : "about.updater.downloadFailed"));
+  };
+
+  return (
+    <section className="app-update-notice" aria-labelledby="app-update-notice-title">
+      <div className="app-update-notice-summary" role="status">
+        <span className="app-update-notice-icon" aria-hidden="true">↓</span>
+        <div>
+          <h2 id="app-update-notice-title">{t(ready ? "about.updater.downloaded" : "about.updateAvailable", { version: `v${version}` })}</h2>
+          <p>{t(description)}</p>
+        </div>
+      </div>
+      {phase === "downloading" && <progress className="app-update-notice-progress" max={100} value={update.percent} aria-label={t(description)}/>}
+      {canAct && <div className="app-update-notice-actions">
+        <button type="button" className="btn-sm" onClick={() => setDismissed(prev => ({ ...prev, [phase]: version }))}>{t("about.updater.later")}</button>
+        <button type="button" className="btn-sm btn-primary" onClick={() => void act()}>{t(ready ? "about.updater.install" : "about.downloadUpdate")}</button>
+      </div>}
+    </section>
+  );
+}
+
 export default function GlobalToast() {
   const [items, setItems] = useState<ToastItem[]>([]);
 
@@ -62,7 +99,6 @@ export default function GlobalToast() {
     return () => { _dispatch = null; };
   }, []);
 
-  if (items.length === 0) return null;
 
   return createPortal(
     <div className="toast-container">
@@ -73,6 +109,7 @@ export default function GlobalToast() {
           onDismiss={() => setItems(prev => prev.filter(i => i.id !== item.id))}
         />
       ))}
+      <AppUpdateNotice />
     </div>,
     document.body
   );

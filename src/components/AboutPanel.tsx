@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-shell";
 import { ABOUT_PROJECT as project, loadGithubAbout, type GithubAbout } from "../about";
-import { checkAppUpdate, downloadAppUpdate, installAppUpdate, useAppUpdate } from "../appUpdater";
+import { checkAppUpdate, downloadAppUpdate, installAppUpdate, saveAutoDownloadUpdates, useAppUpdate, useAutoDownloadUpdates } from "../appUpdater";
 import { useT } from "../i18n";
 import { toast } from "./Toast";
 
@@ -20,6 +20,8 @@ export default function AboutPanel() {
   const [version, setVersion] = useState(project.version);
   const [github, setGithub] = useState<GithubAbout | null>(null);
   const update = useAppUpdate();
+  const autoDownload = useAutoDownloadUpdates();
+  const [savingAutoDownload, setSavingAutoDownload] = useState(false);
   useEffect(() => {
     let current = true;
     void getVersion().then(value => { if (current) setVersion(value); }).catch(() => {});
@@ -33,6 +35,16 @@ export default function AboutPanel() {
   const visit = (url: string) => { void open(url).catch(() => toast(t("about.linkFailed"), "error")); };
   const { phase } = update;
   const checkingAllowed = ["idle", "current", "error", "available"].includes(phase);
+  const toggleAutoDownload = async (enabled: boolean) => {
+    setSavingAutoDownload(true);
+    try {
+      await saveAutoDownloadUpdates(enabled);
+    } catch {
+      toast(t("about.updater.preferenceFailed"));
+    } finally {
+      setSavingAutoDownload(false);
+    }
+  };
   const updateStatus = phase === "checking" ? t("about.fetching")
     : phase === "current" ? t("about.upToDate")
     : phase === "available" ? t("about.updateAvailable", { version: update.version })
@@ -53,6 +65,20 @@ export default function AboutPanel() {
         {checkingAllowed && <button type="button" className="about-update-button" onClick={() => void checkAppUpdate()}>{t("about.checkUpdates")}</button>}
         {phase === "error" && <details className="about-update-error"><summary>{t("plugins.errorDetails")}</summary>{update.error}</details>}
       </dd></div>
+      {phase !== "unsupported" && <div className="about-update-preference">
+        <dt>
+          <label htmlFor="about-auto-download">{t("about.updater.autoDownload")}</label>
+          <p id="about-auto-download-hint">{t("about.updater.autoDownloadHint")}</p>
+        </dt>
+        <dd>
+          <label className="sctl-switch">
+            <input id="about-auto-download" type="checkbox" role="switch" aria-describedby="about-auto-download-hint"
+              checked={autoDownload === true} disabled={autoDownload === undefined || savingAutoDownload}
+              onChange={event => void toggleAutoDownload(event.currentTarget.checked)}/>
+            <span className="sctl-switch-track"/>
+          </label>
+        </dd>
+      </div>}
       <div><dt>{t("about.license")}</dt><dd>{project.license}</dd></div>
       {github?.stars != null && <div><dt>GitHub Stars</dt><dd>☆ {github.stars.toLocaleString()}</dd></div>}
     </dl>

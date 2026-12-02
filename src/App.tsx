@@ -36,7 +36,7 @@ import ConfirmDialog, { useConfirm } from "./components/ConfirmDialog";
 import { DEFAULT_SERIAL_SETTINGS, type Host, type TerminalSettings, type SftpSettings, type KeywordHighlight } from "./types";
 import { getProtocol, setInstalledPluginProtocols, type TerminalTransport } from "./protocols";
 import { setLang, t as i18nT, useT } from "./i18n";
-import { checkAppUpdate } from "./appUpdater";
+import { startBackgroundAppUpdates } from "./appUpdater";
 
 // ---------------------------------------------------------------------------
 // Tab model
@@ -880,15 +880,7 @@ export default function App() {
     });
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-    void checkAppUpdate().then(latestVersion => {
-      if (mounted && latestVersion) {
-        toast(i18nT("about.updateAvailable", { version: latestVersion }), "info");
-      }
-    });
-    return () => { mounted = false; };
-  }, []);
+  useEffect(startBackgroundAppUpdates, []);
 
   useEffect(() => {
     // Layout
