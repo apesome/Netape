@@ -11,6 +11,7 @@ const githubRepo = 'apesome/Netape';
 const cnbRepo = 'apesome/Netape';
 const cnbApi = 'https://api.cnb.cool';
 const cnbWeb = 'https://cnb.cool';
+const cnbRemote = `${cnbWeb}/${cnbRepo}`;
 const stableTag = /^v\d+\.\d+\.\d+$/;
 const manifestPattern = /^netape-update-([a-z]+-[a-z0-9_]+)\.json$/;
 
@@ -38,6 +39,29 @@ function refAt(remote, tag) {
   }).trim();
   const entries = new Map(out.split('\n').filter(Boolean).map(line => line.trim().split('\t').reverse()));
   return entries.get(`refs/tags/${tag}^{}`) ?? entries.get(`refs/tags/${tag}`);
+}
+
+function syncCnbTag(tag, githubSha) {
+  const cnbSha = refAt(cnbRemote, tag);
+  if (githubSha === cnbSha) return;
+  if (cnbSha) throw new Error(`CNB tag ${tag} points to another commit`);
+
+  const token = process.env.CNB_GIT_TOKEN?.trim();
+  if (!token) throw new Error(`Set CNB_GIT_TOKEN or push ${tag} to ${cnbRemote} before mirroring`);
+  const tagRef = `refs/tags/${tag}`;
+  const localSha = execFileSync('git', ['rev-parse', '--verify', `${tagRef}^{commit}`], {
+    encoding: 'utf8', windowsHide: true,
+  }).trim();
+  if (localSha !== githubSha) throw new Error(`Checked out tag ${tag} does not match GitHub`);
+
+  const authorization = Buffer.from(`cnb:${token}`).toString('base64');
+  execFileSync('git', ['-c', 'credential.helper=', '-c', 'http.followRedirects=false',
+    '--config-env', `http.${cnbRemote}.extraHeader=NETAPE_CNB_GIT_AUTH`,
+    'push', cnbRemote, `${tagRef}:${tagRef}`], {
+    windowsHide: true, stdio: 'inherit', timeout: 120_000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', NETAPE_CNB_GIT_AUTH: `Authorization: Basic ${authorization}` },
+  });
+  if (refAt(cnbRemote, tag) !== githubSha) throw new Error(`Could not verify the new CNB tag ${tag}`);
 }
 
 async function api(token, method, path, body, allowMissing = false) {
@@ -112,10 +136,8 @@ async function publish(tag, token) {
   tag = release.tag_name;
   if (!stableTag.test(tag) || release.draft || release.prerelease) throw new Error('Expected a published stable release');
   const githubSha = refAt(`https://github.com/${githubRepo}.git`, tag);
-  const cnbSha = refAt(`${cnbWeb}/${cnbRepo}`, tag);
-  if (!githubSha || cnbSha !== githubSha) {
-    throw new Error(`Push tag ${tag} and its source commit to ${cnbWeb}/${cnbRepo} before mirroring this release`);
-  }
+  if (!githubSha) throw new Error(`GitHub does not have the published tag ${tag}`);
+  syncCnbTag(tag, githubSha);
   const assets = JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${githubRepo}/releases/${release.id}/assets?per_page=100`])).flat()
     .filter(asset => asset.state === 'uploaded');
   if (assets.some(({ name }) => !/^[\w.-]+$/.test(name) || name === '.' || name === '..')) {
