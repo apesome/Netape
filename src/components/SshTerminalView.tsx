@@ -315,12 +315,13 @@ export default function SshTerminalView({
       write: (data: string) => term.write(data),
       getSelection: () => term.getSelection(),
       getOutput: lines => terminalText(term, lines),
-      execute: async text => {
-        const sid=sessionIdRef.current;
-        if (!sid) throw Error("Terminal is disconnected");
+      execute: async (text, { focus = true } = {}) => {
+        const sid = sessionIdRef.current;
+        if (!sid || isDisconnectedRef.current) throw Error("Terminal is disconnected");
         if (term.buffer.active.type === "alternate") throw Error("Leave the fullscreen terminal program before running commands");
-        const data=terminalInput(text,term.modes.bracketedPasteMode,true);
-        await invoke(`${transportRef.current}_write`,{sessionId:sid,data});term.focus();
+        const data = terminalInput(text, term.modes.bracketedPasteMode, true);
+        await invoke(`${transportRef.current}_write`, { sessionId: sid, data });
+        if (focus && termRef.current === term && sid === sessionIdRef.current) term.focus();
       },
       paste: async text => {
         // Bracketed paste prevents multiline text from executing as keystrokes.
@@ -466,8 +467,15 @@ export default function SshTerminalView({
       if (term) {
         try { fitRef.current?.fit(); } catch { /**/ }
         if (transport !== "serial") invoke(`${transport}_resize`, { sessionId, rows: term.rows, cols: term.cols }).catch(() => {});
-        term.focus();
-        setTimeout(() => { termRef.current?.focus(); }, 80);
+        const focusVisibleTerminal = () => {
+          const container = containerRef.current;
+          if (!cancelled && container?.clientWidth && container.clientHeight && !document.querySelector(".dialog-overlay")
+            && !document.activeElement?.closest(".pane-send-bar")) {
+            term.focus();
+          }
+        };
+        focusVisibleTerminal();
+        setTimeout(focusVisibleTerminal, 80);
       }
     })();
 

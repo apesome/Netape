@@ -6,7 +6,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { Host, SftpSettings } from "../types";
 import { PROTOCOLS, getProtocol, useAvailableProtocols, isTransferProtocol } from "../protocols";
 import { t as i18nT, useT } from "../i18n";
-import { SshIcon, InboxEmptyIcon } from "./icons";
+import { TerminalWindowIcon, InboxEmptyIcon } from "./icons";
 import { toast } from "./Toast";
 import { ROOT_ID as TREE_ROOT, useTreeExpanded, toggleExpanded } from "../store/treeStore";
 import CustomSelect from "./CustomSelect";
@@ -226,19 +226,6 @@ function FolderPickerIcon({ open }: { open: boolean }) {
   );
 }
 
-function HostPickerIcon() {
-  return (
-    <svg width="15" height="13" viewBox="0 0 16 14" fill="none"
-      stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"
-      style={{ flexShrink: 0, opacity: 0.55 }}>
-      <rect x="0.7" y="0.7" width="14.6" height="5.2" rx="1.3"/>
-      <rect x="0.7" y="8.1" width="14.6" height="5.2" rx="1.3"/>
-      <circle cx="13.2" cy="3.3"  r="0.9" fill="currentColor" stroke="none"/>
-      <circle cx="13.2" cy="10.7" r="0.9" fill="currentColor" stroke="none"/>
-    </svg>
-  );
-}
-
 /** Recursively render folder and host nodes. Depth 0 is reserved for the synthetic root. */
 function PickerNode({
   host, allHosts, depth, onConnect, connecting, expanded,
@@ -278,7 +265,7 @@ function PickerNode({
     <div className={`sftp-picker-row sftp-picker-host${busy ? " sftp-picker-host-busy" : ""}`}
       style={{ paddingLeft: indent + (depth > 0 ? 21 : 0) }}
       onClick={() => !connecting && onConnect(host)}>
-      <HostPickerIcon/>
+      <TerminalWindowIcon />
       <div className="sftp-picker-host-info">
         <span className="sftp-picker-host-name">{host.name || host.host}</span>
         <span className="sftp-picker-host-sub" data-tooltip={`${host.username ? `${host.username}@` : ""}${host.host}:${host.port}`}>
@@ -790,9 +777,7 @@ function FilePane({
               data-tooltip={tab.path || paneTabLabel(tab)}>
               {tab.sftpId && (
                 <span className="sftp-tab-proto">
-                  {tab.provider && tab.provider !== "sftp"
-                    ? getProtocol(tab.provider)?.icon
-                    : <SshIcon size={12} />}
+                  <TerminalWindowIcon size={12} />
                 </span>
               )}
               <span className="sftp-tab-name">{paneTabLabel(tab)}</span>

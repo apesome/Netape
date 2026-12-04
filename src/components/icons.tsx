@@ -21,8 +21,8 @@ function Svg({ size = 15, strokeWidth = 1.7, children }: { size?: number; stroke
   );
 }
 
-/** SSH — a terminal window with a shell prompt. */
-export const SshIcon = ({ size }: { size?: number }) => (
+/** Terminal window with a shell prompt. */
+export const TerminalWindowIcon = ({ size }: { size?: number }) => (
   <Svg size={size}>
     <rect x="2.5" y="4.5" width="19" height="15" rx="2" />
     <path d="M6.5 9.5 9.5 12 6.5 14.5" />

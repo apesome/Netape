@@ -1,8 +1,11 @@
 import { useState } from "react";
 import type { Host } from "../types";
-import { getProtocol } from "../protocols";
+import { getProtocol, PROTOCOLS } from "../protocols";
 import { useT } from "../i18n";
 import { useRecentHosts } from "../store/recentHosts";
+import CustomSelect from "./CustomSelect";
+import HostSelectionTree from "./HostSelectionTree";
+import { TerminalWindowIcon } from "./icons";
 
 /** "New host" card icon — a window with a plus badge. */
 const NewHostIcon = () => (
@@ -48,19 +51,40 @@ function hostSubtitle(h: Host): string {
  */
 export default function NewTerminalDialog({
   hosts,
+  title,
+  treeCanPick,
   onPickHost,
   onNewHost,
   onLocalTerminal,
   onClose,
 }: {
   hosts: Host[];
+  title?: string;
+  treeCanPick?: (host: Host) => boolean;
   onPickHost: (host: Host) => void;
-  onNewHost: () => void;
+  onNewHost?: () => void;
   onLocalTerminal: () => void;
   onClose: () => void;
 }) {
   const t = useT();
   const [filter, setFilter] = useState("");
+  const [selectedProtocol, setSelectedProtocol] = useState("SSH");
+  const splitHostProtocols = new Set<string>();
+  if (treeCanPick) {
+    for (const host of hosts) {
+      if (host.deleted || !treeCanPick(host)) continue;
+      const protocol = getProtocol(host.protocol);
+      if (protocol) splitHostProtocols.add(protocol.id);
+    }
+  }
+  const protocolOptions = PROTOCOLS.filter(protocol => splitHostProtocols.has(protocol.id));
+  const protocolFilter = splitHostProtocols.has(selectedProtocol)
+    ? selectedProtocol
+    : splitHostProtocols.has("SSH") ? "SSH" : protocolOptions[0]?.id ?? "";
+  const protocolOptionsWithIcons = protocolOptions.map(protocol => ({
+    value: protocol.id,
+    label: <><span className="split-host-type-icon">{protocol.icon}</span><span>{protocol.filterLabelKey ? t(protocol.filterLabelKey) : protocol.filterLabel}</span></>,
+  }));
   const lf = filter.trim().toLowerCase();
   const recent = useRecentHosts();
   const rank = new Map(recent.map((id, index) => [id, index]));
@@ -73,58 +97,72 @@ export default function NewTerminalDialog({
 
   return (
     <div className="dialog-overlay" onClick={onClose}>
-      <div className="dialog dialog-new-term" onClick={(e) => e.stopPropagation()}>
+      <div className={`dialog dialog-new-term${treeCanPick ? " dialog-split-host" : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="dialog-header">
-          <h2 className="dialog-title">{t("terminal.new.title")}</h2>
+          <h2 className="dialog-title">{title ?? t("terminal.new.title")}</h2>
           <button className="dialog-x" onClick={onClose}>✕</button>
         </div>
 
         {/* Action cards */}
-        <div className="new-term-actions">
-          <button className="new-term-action" onClick={onNewHost}>
+        {!treeCanPick && <div className="new-term-actions">
+          {onNewHost && <button className="new-term-action" onClick={onNewHost}>
             <span className="new-term-action-icon"><NewHostIcon /></span>
             <span className="new-term-action-text">{t("host.newHost")}</span>
-          </button>
+          </button>}
           <button className="new-term-action" onClick={onLocalTerminal}>
             <span className="new-term-action-icon"><TerminalIcon /></span>
             <span className="new-term-action-text">{t("terminal.new.localTerminal")}</span>
           </button>
-        </div>
+        </div>}
 
-        {/* Search */}
-        <div className="new-term-search">
-          <span className="new-term-search-icon"><SearchIcon /></span>
-          <input
-            className="new-term-search-input"
-            placeholder={t("host.searchPlaceholder")}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            autoFocus
-          />
-          {list.length > 0 && <span className="new-term-search-hint">{t("terminal.new.dblHint")}</span>}
+        <div className="new-term-filters">
+          {treeCanPick && <div className="split-host-type" data-tooltip={t("host.switchType")}>
+            <CustomSelect
+              className="split-host-type-select"
+              ariaLabel={t("terminal.split.hostType")}
+              value={protocolFilter}
+              options={protocolOptionsWithIcons}
+              onChange={setSelectedProtocol}
+            />
+          </div>}
+          <div className="new-term-search">
+            <span className="new-term-search-icon"><SearchIcon /></span>
+            <input
+              className="new-term-search-input"
+              placeholder={t("host.searchPlaceholder")}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              autoFocus
+            />
+            {!treeCanPick && list.length > 0 && <span className="new-term-search-hint">{t("terminal.new.dblHint")}</span>}
+          </div>
         </div>
 
         {/* Host list */}
         <div className="new-term-list">
-          {list.length === 0 ? (
+          {treeCanPick ? (
+            <HostSelectionTree hosts={hosts}
+              canPick={host => treeCanPick(host) && (!protocolFilter || getProtocol(host.protocol)?.id === protocolFilter)}
+              filter={filter} emptyLabel={t(lf ? "sftp.noMatchedHosts" : "terminal.new.empty")} onPick={onPickHost} />
+          ) : list.length === 0 ? (
             <div className="new-term-empty">{t("terminal.new.empty")}</div>
           ) : (
             list.map((h) => {
-              const icon = getProtocol(h.protocol)?.icon;
               const sub = hostSubtitle(h);
               return (
-                <div
+                <button
                   key={h.id}
+                  type="button"
                   className="new-term-row"
-                  title={h.remark || h.name}
+                  data-tooltip={h.remark || h.name}
                   onClick={() => onPickHost(h)}
                 >
-                  <span className="new-term-row-icon">{icon}</span>
-                  <div className="new-term-row-info">
+                  <span className="new-term-row-icon"><TerminalWindowIcon /></span>
+                  <span className="new-term-row-info">
                     <span className="new-term-row-name">{h.name}</span>
                     {sub && <span className="new-term-row-sub">{sub}</span>}
-                  </div>
-                </div>
+                  </span>
+                </button>
               );
             })
           )}

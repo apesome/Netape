@@ -1,5 +1,5 @@
 import { createElement, useSyncExternalStore, type ReactNode } from "react";
-import { SshIcon, TelnetIcon, LocalIcon, WslIcon, FtpFolderIcon, SmbFolderIcon, S3Icon, WebDavFolderIcon } from "./components/icons";
+import { TerminalWindowIcon, TelnetIcon, LocalIcon, WslIcon, FtpFolderIcon, SmbFolderIcon, S3Icon, WebDavFolderIcon } from "./components/icons";
 
 // Central protocol registry — the single source of truth for everything a
 // protocol contributes to the UI: how its host is opened/connected, which
@@ -76,7 +76,7 @@ export const PROTOCOLS: ProtocolDef[] = [
     id: "SSH",
     label: "SSH",
     filterLabel: "SSH",
-    icon: createElement(SshIcon),
+    icon: createElement(TerminalWindowIcon),
     defaultPort: 22,
     tab: { kind: "ssh", transport: "ssh" },
     sections: ["general", "proxy", "tunneling", "jumphosts", "terminal", "sftp"],

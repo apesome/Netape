@@ -15,6 +15,7 @@ interface Props {
   menuClassName?: string;
   portalMenu?: boolean;
   id?: string;
+  ariaLabel?: string;
   style?: CSSProperties;
 }
 
@@ -27,6 +28,7 @@ export default function CustomSelect({
   menuClassName = "",
   portalMenu = false,
   id,
+  ariaLabel,
   style,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -95,6 +97,7 @@ export default function CustomSelect({
         type="button"
         className="custom-select-trigger"
         disabled={disabled}
+        aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listboxId}

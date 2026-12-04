@@ -216,14 +216,17 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
       return true;
     });
 
+    let ready = false;
     onRegister?.({
       write: (data: string) => term.write(data),
       getSelection: () => term.getSelection(),
       getOutput: lines => terminalText(term, lines),
-      execute: async text => {
+      execute: async (text, { focus = true } = {}) => {
+        if (!ready) throw Error("Terminal is disconnected");
         if (term.buffer.active.type === "alternate") throw Error("Leave the fullscreen terminal program before running commands");
-        const data=terminalInput(text,term.modes.bracketedPasteMode,true);
-        await invoke("terminal_write",{sessionId,data});term.focus();
+        const data = terminalInput(text, term.modes.bracketedPasteMode, true);
+        await invoke("terminal_write", { sessionId, data });
+        if (focus && ready) term.focus();
       },
       paste: async text => {
         // Bracketed paste prevents multiline text from executing as keystrokes.
@@ -235,6 +238,7 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
 
     let unlistenOutput: UnlistenFn | undefined;
     let unlistenExit: UnlistenFn | undefined;
+    let disposed = false;
 
     (async () => {
       unlistenOutput = await listen<string>(`terminal://output/${sessionId}`, (event) => {
@@ -252,9 +256,12 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
           }
         }
       });
+      if (disposed) { unlistenOutput(); return; }
       unlistenExit = await listen(`terminal://exit/${sessionId}`, () => {
+        ready = false;
         term.write("\r\n\x1b[2m[process exited]\x1b[0m\r\n");
       });
+      if (disposed) { unlistenExit(); return; }
 
       // Fit before measuring rows/cols so PTY gets the right initial size
       try { fitRef.current?.fit(); } catch { /**/ }
@@ -272,13 +279,24 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
           localShell: localShellRef.current || undefined,
         });
       } catch (e) {
-        term.write(`\r\n\x1b[1;31m[${i18nT("term.startFailed", { error: String(e) })}]\x1b[0m\r\n`);
+        if (!disposed) term.write(`\r\n\x1b[1;31m[${i18nT("term.startFailed", { error: String(e) })}]\x1b[0m\r\n`);
         return;
       }
 
-      term.focus();
+      if (disposed) {
+        void invoke("terminal_close", { sessionId }).catch(() => {});
+        return;
+      }
+      ready = true;
+      const focusVisibleTerminal = () => {
+        if (ready && container.clientWidth && container.clientHeight && !document.querySelector(".dialog-overlay")
+          && !document.activeElement?.closest(".pane-send-bar")) {
+          term.focus();
+        }
+      };
+      focusVisibleTerminal();
       // WebView2 sometimes needs a second nudge to honour focus()
-      setTimeout(() => { termRef.current?.focus(); }, 80);
+      setTimeout(focusVisibleTerminal, 80);
     })();
 
     // Select-to-copy
@@ -352,6 +370,8 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
     }
 
     return () => {
+      disposed = true;
+      ready = false;
       ro.disconnect();
       mo?.disconnect();
       selSub.dispose();

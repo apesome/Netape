@@ -10,7 +10,7 @@ import { useT } from "../i18n";
 import { folderBelongsToProtocol } from "../hostTreeProtocol";
 import { compareHostOrder } from "../hostTreeOrder";
 import { useHostReorder } from "../hooks/useHostReorder";
-import { InboxEmptyIcon } from "./icons";
+import { InboxEmptyIcon, TerminalWindowIcon } from "./icons";
 
 const OpenNewTabIcon = () => (
   <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
@@ -459,7 +459,7 @@ export default function WelcomeTab({
                           onContextMenu={(e) => openGridCtx(e, "host", host)}
                           data-tooltip={host.name}
                         >
-                          <div className="welcome-host-card-icon">{PROTO_OPTIONS.find((p) => p.value === host.protocol)?.icon ?? "≡"}</div>
+                          <div className="welcome-host-card-icon"><TerminalWindowIcon /></div>
                           <div className="welcome-host-card-text">
                             <div className="welcome-host-card-name">{host.name}</div>
                             <div className="welcome-host-card-sub">{hostSubtitle(host)}</div>

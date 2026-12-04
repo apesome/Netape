@@ -6,6 +6,7 @@ import { t, useT } from "../i18n";
 import CustomSelect from "./CustomSelect";
 import PasswordField from "./PasswordField";
 import SerialPortField from "./SerialPortField";
+import HostSelectionTree from "./HostSelectionTree";
 
 // ── Section nav icons (match each tab's meaning) ──
 const svgProps = {
@@ -118,6 +119,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
   const [loadingS3Credentials, setLoadingS3Credentials] = useState(Boolean(savedS3Id));
   const [tunForm, setTunForm] = useState<{ idx: number | null; data: Tunneling } | null>(null);
   const [showJumpPicker, setShowJumpPicker] = useState(false);
+  const [jumpFilter, setJumpFilter] = useState("");
   const [keys, setKeys] = useState<KeyPair[]>([]);
   const [wslDistros, setWslDistros] = useState<string[]>([]);
   const [serialPorts, setSerialPorts] = useState<string[]>([]);
@@ -396,7 +398,8 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
   const removeJumpHost = (id: string) =>
     setOpts("jumpHosts", form.options.jumpHosts.filter((j) => j !== id));
 
-  const sshHosts = hosts.filter((h) => h.protocol === "SSH" && !h.deleted && h.id !== form.id);
+  const canPickJumpHost = (host: Host) => host.protocol === "SSH" &&
+    host.id !== form.id && !form.options.jumpHosts.includes(host.id);
   const [protoDropOpen, setProtoDropOpen] = useState(false);
   const protoBadgeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -879,22 +882,38 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                   })}
                 </div>
 
-                <button type="button" className="htable-add-btn" onClick={() => setShowJumpPicker((v) => !v)}>
+                <button type="button" className="htable-add-btn" aria-expanded={showJumpPicker} onClick={() => {
+                  setJumpFilter("");
+                  setShowJumpPicker(value => !value);
+                }}>
                   {t("host.dialog.jumpAdd")}
                 </button>
 
                 {showJumpPicker && (
                   <div className="jump-picker">
-                    {sshHosts.filter((h) => !form.options.jumpHosts.includes(h.id)).length === 0 ? (
-                      <div className="htable-empty">{t("host.dialog.jumpNoHosts")}</div>
-                    ) : (
-                      sshHosts.filter((h) => !form.options.jumpHosts.includes(h.id)).map((h) => (
-                        <div key={h.id} className="jump-picker-item" onClick={() => addJumpHost(h.id)}>
-                          <span className="jump-name">{h.name}</span>
-                          <span className="jump-addr">{h.host}:{h.port}</span>
-                        </div>
-                      ))
-                    )}
+                    <div className="jump-picker-filters">
+                      <div className="split-host-type" data-tooltip={t("host.switchType")}>
+                        <CustomSelect
+                          className="split-host-type-select"
+                          ariaLabel={t("terminal.split.hostType")}
+                          value="SSH"
+                          disabled
+                          options={[{
+                            value: "SSH",
+                            label: <><span className="split-host-type-icon">{getProtocol("SSH")?.icon}</span><span>SSH</span></>,
+                          }]}
+                          onChange={() => {}}
+                        />
+                      </div>
+                      <input className="hf-ctrl jump-picker-search" type="search"
+                        aria-label={t("host.searchPlaceholder")} placeholder={t("host.searchPlaceholder")}
+                        value={jumpFilter} onChange={event => setJumpFilter(event.target.value)} />
+                    </div>
+                    <div className="jump-picker-list">
+                      <HostSelectionTree hosts={hosts} canPick={canPickJumpHost} filter={jumpFilter}
+                        emptyLabel={t(jumpFilter.trim() ? "sftp.noMatchedHosts" : "host.dialog.jumpNoHosts")}
+                        onPick={host => addJumpHost(host.id)} />
+                    </div>
                   </div>
                 )}
               </>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
@@ -9,7 +9,7 @@ import { loadTreeExpanded } from "./store/treeStore";
 import { loadRecentHosts, recordRecentHost } from "./store/recentHosts";
 
 import Sidebar from "./components/Sidebar";
-import { SidebarPanelIcon } from "./components/icons";
+import { SidebarPanelIcon, TerminalWindowIcon } from "./components/icons";
 import TerminalView from "./components/TerminalView";
 import SshTerminalView from "./components/SshTerminalView";
 import ServerStatsBar from "./components/ServerStatsBar";
@@ -27,6 +27,7 @@ import type { TerminalApi } from "./ai";
 import { updateRightDrawer, type RightDrawer, type RightDrawers } from "./rightDrawer";
 import NewGroupDialog from "./components/NewGroupDialog";
 import NewTerminalDialog from "./components/NewTerminalDialog";
+import PaneSendBar from "./components/PaneSendBar";
 import KeyboardInteractiveDialog from "./components/KeyboardInteractiveDialog";
 import SettingsDialog, { type SettingsSection } from "./components/SettingsDialog";
 import NoteDialog from "./components/NoteDialog";
@@ -43,6 +44,8 @@ import { startBackgroundAppUpdates } from "./appUpdater";
 // ---------------------------------------------------------------------------
 
 type TabKind = "welcome" | "local" | "ssh" | "sftp";
+type SplitDirection = "H" | "V"; // H = two columns, V = two rows
+const MAX_TERMINAL_PANES = 9;
 
 interface Tab {
   id: string;
@@ -58,7 +61,17 @@ interface Tab {
   disconnected?: boolean;  // session dropped after a successful connect
   transport?: TerminalTransport; // for "ssh"-kind tabs: which backend transport
   terminalGeneration?: number;
+  split?: { parentId: string; direction: SplitDirection };
 }
+
+const canSplitTab = (tab: Tab | undefined) => !!tab && !tab.split && (
+  tab.kind === "local" || (tab.kind === "ssh" && !!tab.host && tab.transport !== "serial")
+);
+
+const canSplitHost = (host: Host) => {
+  const plan = getProtocol(host.protocol)?.tab;
+  return plan?.kind === "local" || (plan?.kind === "ssh" && plan.transport !== "serial");
+};
 
 const uid = () => `tab-${crypto.randomUUID()}`;
 const WELCOME_ID  = "welcome";
@@ -182,13 +195,6 @@ const WcClose = () => (
   </svg>
 );
 
-// Tab terminal icon: >_
-const TabTermIcon = () => (
-  <svg width="13" height="11" viewBox="0 0 13 11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M1.5 2L5.5 5.5L1.5 9"/>
-    <path d="M7 9h4.5"/>
-  </svg>
-);
 // Tab SFTP icon: transfer arrows
 const TabSftpIcon = () => (
   <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -625,10 +631,15 @@ export default function App() {
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
   const [isMacWindowExpanded, setIsMacWindowExpanded] = useState(false);
 
-  // Split terminal: tabId → "H" (horizontal, two columns) | "V" (vertical, two rows)
-  const [splitMap, setSplitMap] = useState<Record<string, "H" | "V">>({});
-  // Split sizes: tabId → primary pane % (default 50)
-  const splitSizes = useRef<Record<string, number>>({});
+  const splitPanes = new Map<string, Tab[]>();
+  for (const pane of tabs) {
+    if (!pane.split) continue;
+    const siblings = splitPanes.get(pane.split.parentId);
+    if (siblings) siblings.push(pane);
+    else splitPanes.set(pane.split.parentId, [pane]);
+  }
+  const [splitSizes, setSplitSizes] = useState<Record<string, number>>({});
+  const [splitPickerId, setSplitPickerId] = useState<string | null>(null);
 
   // Terminal write API map (tab id → API)
   const termApis = useRef<Map<string, TerminalAPI>>(new Map());
@@ -1166,15 +1177,9 @@ export default function App() {
       await appWindow.setFullscreen(entering);
       setIsFullscreen(entering);
       if (entering) {
-        // Save sidebar state and hide it; also close any active split
+        // Save sidebar state and hide it.
         sidebarBeforeFullscreen.current = sidebarVisible;
         setSidebarVisible(false);
-        setSplitMap((prev) => {
-          if (Object.keys(prev).length === 0) return prev;
-          const next = { ...prev };
-          Object.keys(next).forEach((id) => termApis.current.delete(`${id}:split`));
-          return {};
-        });
       } else {
         // Restore sidebar
         setSidebarVisible(sidebarBeforeFullscreen.current);
@@ -1186,61 +1191,20 @@ export default function App() {
   // Split terminal
   // ---------------------------------------------------------------------------
 
-  const handleSplit = useCallback((dir: "H" | "V" = "H") => {
-    const activeTab = tabs.find((t) => t.id === activeId);
-    if (!activeTab || activeTab.kind === "welcome") return;
-
-    setSplitMap((prev) => {
-      const next = { ...prev };
-      if (next[activeId]) {
-        // Already split → close it
-        delete next[activeId];
-        termApis.current.delete(`${activeId}:split`);
-      } else {
-        next[activeId] = dir;
-      }
-      return next;
+  const resizeSplit = (beforeId: string, afterId: string, dir: SplitDirection, event: React.PointerEvent<HTMLDivElement>) => {
+    const divider = event.currentTarget;
+    if (!divider.hasPointerCapture(event.pointerId)) return;
+    const before = divider.previousElementSibling?.getBoundingClientRect();
+    const after = divider.nextElementSibling?.getBoundingClientRect();
+    if (!before || !after) return;
+    const size = dir === "H" ? before.width + after.width : before.height + after.height;
+    if (!size) return;
+    const offset = dir === "H" ? event.clientX - before.left : event.clientY - before.top;
+    const ratio = Math.max(0.2, Math.min(0.8, offset / size));
+    setSplitSizes(current => {
+      const total = (current[beforeId] ?? 1) + (current[afterId] ?? 1);
+      return { ...current, [beforeId]: total * ratio, [afterId]: total * (1 - ratio) };
     });
-  }, [activeId, tabs]);
-
-  const closeSplit = useCallback((tabId: string) => {
-    setSplitMap((prev) => {
-      const next = { ...prev };
-      delete next[tabId];
-      return next;
-    });
-    termApis.current.delete(`${tabId}:split`);
-  }, []);
-
-  // Never keep the welcome page active while a split pane is open.
-  useEffect(() => {
-    if (activeId !== WELCOME_ID) return;
-    const splitTab = tabs.find((t) => splitMap[t.id]);
-    if (splitTab) setActiveId(splitTab.id);
-  }, [splitMap, activeId, tabs]);
-
-  const onSplitDividerMouseDown = (tabId: string, dir: "H" | "V") => (e: React.MouseEvent) => {
-    e.preventDefault();
-    const container = (e.currentTarget as HTMLElement).parentElement!;
-    const startPos = dir === "H" ? e.clientX : e.clientY;
-    const containerPx = dir === "H" ? container.offsetWidth : container.offsetHeight;
-    const startPct = splitSizes.current[tabId] ?? 50;
-
-    const onMove = (ev: MouseEvent) => {
-      const delta = (dir === "H" ? ev.clientX : ev.clientY) - startPos;
-      const pct = Math.max(20, Math.min(80, startPct + (delta / containerPx) * 100));
-      splitSizes.current[tabId] = pct;
-      const el = document.querySelector<HTMLElement>(`[data-split="${tabId}"]`);
-      if (el) el.style.setProperty("--split-size", `${pct}%`);
-    };
-    const onUp = () => {
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
-      document.body.style.cursor = "";
-    };
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-    document.body.style.cursor = dir === "H" ? "col-resize" : "row-resize";
   };
 
   // ---------------------------------------------------------------------------
@@ -1259,6 +1223,7 @@ export default function App() {
 
   // Refs so the keydown handler can call functions defined later in the file
   const removeTabRef = useRef<(id: string) => void>(() => {});
+  const splitCurrentRef = useRef<(direction: SplitDirection) => void>(() => {});
   const activateSftpTabRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const reconnectCurrentRef = useRef<() => void>(() => {});
 
@@ -1316,12 +1281,13 @@ export default function App() {
       // Ctrl+Tab / Ctrl+Shift+Tab: switch tabs
       if (ctrl && e.key === "Tab") {
         e.preventDefault();
-        const idx = tabs.findIndex((t) => t.id === activeId);
+        const visibleTabs = tabs.filter(tab => !tab.split);
+        const idx = visibleTabs.findIndex((t) => t.id === activeId);
         if (e.shiftKey) {
-          const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
+          const prev = visibleTabs[(idx - 1 + visibleTabs.length) % visibleTabs.length];
           if (prev) setActiveId(prev.id);
         } else {
-          const next = tabs[(idx + 1) % tabs.length];
+          const next = visibleTabs[(idx + 1) % visibleTabs.length];
           if (next) setActiveId(next.id);
         }
       }
@@ -1337,13 +1303,25 @@ export default function App() {
       }
       // F11: toggle fullscreen
       if (e.key === "F11") { e.preventDefault(); toggleFullscreen(); }
-      // Alt+\ for horizontal split / Alt+- for vertical split
-      if (e.altKey && e.key === "\\") { e.preventDefault(); handleSplit("H"); }
-      if (e.altKey && e.key === "-") { e.preventDefault(); handleSplit("V"); }
+    };
+    const splitShortcut = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "\\" && e.key !== "-")) return;
+      if (!canSplitTab(tabs.find(tab => tab.id === activeId))) return;
+      const target = e.target;
+      if (target instanceof HTMLElement && !target.classList.contains("xterm-helper-textarea") && (
+        target.closest("input, textarea, select, [role='dialog'], .dialog-overlay") || target.isContentEditable
+      )) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) splitCurrentRef.current(e.key === "\\" ? "H" : "V");
     };
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [toggleSidebar, toggleFullscreen, handleSplit, tabs, activeId, confirmClose, confirm, toggleNotes]);
+    window.addEventListener("keydown", splitShortcut, true);
+    return () => {
+      window.removeEventListener("keydown", handler);
+      window.removeEventListener("keydown", splitShortcut, true);
+    };
+  }, [toggleSidebar, toggleFullscreen, tabs, activeId, confirmClose, confirm, toggleNotes]);
 
   // ---------------------------------------------------------------------------
   // Terminal API registration
@@ -1535,43 +1513,34 @@ export default function App() {
 
   const removeTab = useCallback((id: string) => {
     if (id === WELCOME_ID) return;
-    const closing = tabs.find((t) => t.id === id);
-    if (closing?.pinned) return;
-    connectionAttempts.current.set(id, (connectionAttempts.current.get(id) ?? 0) + 1);
-    tabsRef.current = tabsRef.current.filter(tab => tab.id !== id);
-    termCwds.current.delete(id);
-    const closingTab = tabs.find((t) => t.id === id);
-    if (closingTab?.kind === "ssh" && closingTab.sessionId) {
-      const cmd = `${closingTab.transport ?? "ssh"}_close`;
-      invoke(cmd, { sessionId: closingTab.sessionId }).catch(() => {});
-    }
-    termApis.current.delete(id);
-    termApis.current.delete(`${id}:split`);
-    findApisRef.current.delete(id);
-    closeRightDrawer(id);
-    setRenameTabId(previous => previous === id ? null : previous);
-    setSplitMap((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    // Drop the closed tab from the MRU history.
-    setRecentActive((prev) => prev.filter((rid) => rid !== id));
-    setTabs((prev) => {
-      const idx = prev.findIndex((t) => t.id === id);
-      const next = prev.filter((t) => t.id !== id);
-      if (activeId === id) {
-        // Prefer the most-recently-viewed surviving tab; fall back to the
-        // left neighbour, then the welcome page.
-        const survivorIds = new Set(next.map((t) => t.id));
-        const mru = recentActive.find((rid) => rid !== id && (survivorIds.has(rid) || rid === WELCOME_ID));
-        const fallback = mru
-          ? mru
-          : next[Math.max(0, idx - 1)]?.id ?? WELCOME_ID;
-        setActiveId(fallback);
+    const closing = tabsRef.current.find(tab => tab.id === id);
+    if (!closing || closing.pinned) return;
+    const closingTabs = tabsRef.current.filter(tab => tab.id === id || tab.split?.parentId === id);
+    const closingIds = new Set(closingTabs.map(tab => tab.id));
+    tabsRef.current = tabsRef.current.filter(tab => !closingIds.has(tab.id));
+    setSplitSizes(current => Object.fromEntries(Object.entries(current).filter(([paneId]) => !closingIds.has(paneId))));
+    setSplitPickerId(current => current === id ? null : current);
+    for (const tab of closingTabs) {
+      connectionAttempts.current.delete(tab.id);
+      termCwds.current.delete(tab.id);
+      termApis.current.delete(tab.id);
+      findApisRef.current.delete(tab.id);
+      if (tab.kind === "ssh" && tab.sessionId) {
+        invoke(`${tab.transport ?? "ssh"}_close`, { sessionId: tab.sessionId }).catch(() => {});
       }
-      return next;
-    });
+    }
+    setTabs(prev => prev.filter(tab => !closingIds.has(tab.id)));
+    if (!closing.split) {
+      closeRightDrawer(id);
+      setRenameTabId(previous => previous === id ? null : previous);
+      setRecentActive(prev => prev.filter(recentId => recentId !== id));
+      if (activeId === id) {
+        const survivors = tabsRef.current.filter(tab => !tab.split);
+        const mru = recentActive.find(recentId => survivors.some(tab => tab.id === recentId));
+        const index = tabs.filter(tab => !tab.split).findIndex(tab => tab.id === id);
+        setActiveId(mru ?? survivors[Math.max(0, index - 1)]?.id ?? WELCOME_ID);
+      }
+    }
   }, [tabs, activeId, recentActive, closeRightDrawer]);
   removeTabRef.current = removeTab;
 
@@ -1608,24 +1577,82 @@ export default function App() {
   };
   reconnectCurrentRef.current = () => { void reconnectTab(activeId); };
 
+  const openSplitHost = (parentId: string, host?: Host) => {
+    setSplitPickerId(null);
+    const parent = tabsRef.current.find(tab => tab.id === parentId);
+    if (!canSplitTab(parent) || (host && !canSplitHost(host))) return;
+    const group = tabsRef.current.filter(tab => tab.id === parentId || tab.split?.parentId === parentId);
+    if (group.length >= MAX_TERMINAL_PANES) return;
+    const direction = group.find(tab => tab.split)?.split?.direction ?? "H";
+    const plan = host && getProtocol(host.protocol)?.tab;
+    const pane: Tab = {
+      id: uid(),
+      kind: plan?.kind === "ssh" ? "ssh" : "local",
+      transport: plan?.kind === "ssh" ? plan.transport : undefined,
+      protocol: host?.protocol ?? "Local",
+      host,
+      title: host?.name ?? "Local Terminal",
+      titleKey: host ? undefined : "app.tab.localTerminal",
+      split: { parentId, direction },
+    };
+    if (host) {
+      recordRecentHost(host.id);
+      if (group.some(tab => tab.host?.id === host.id)) {
+        pane.host = { ...host, tunnelings: [] };
+      }
+    }
+    setTabs(previous => [...previous, pane]);
+    setActiveId(parentId);
+    if (pane.kind === "ssh" && pane.host) void connectTerminal(pane.id, pane.host, pane.transport);
+  };
+
+  const sendToPane = async (parentId: string, paneId: string, command: string) => {
+    const pane = tabsRef.current.find(tab => tab.id === paneId && (tab.id === parentId || tab.split?.parentId === parentId));
+    const terminal = termApis.current.get(paneId);
+    if (!pane || !terminal || pane.disconnected || (pane.kind === "ssh" && !pane.sessionId)) {
+      throw Error(i18nT("app.split.unavailable"));
+    }
+    await terminal.execute(command, { focus: false });
+  };
+
   const handleTabAction = async (id: string, action: TabAction) => {
     const tab = tabsRef.current.find(item => item.id === id);
-    if (!tab || !["ssh", "local"].includes(tab.kind)) return;
+    if (!tab || tab.split || !["ssh", "local"].includes(tab.kind)) return;
     if (action === "properties") { setActiveId(id); openRightDrawer(id, "properties"); return; }
     if (action === "rename") { setRenameTabId(id); return; }
-    if (action === "duplicate") {
+    if (action === "splitHost") {
+      if (canSplitTab(tab) && (splitPanes.get(id)?.length ?? 0) < MAX_TERMINAL_PANES - 1) setSplitPickerId(id);
+      return;
+    }
+    if (action === "splitRight" || action === "splitDown" || action === "duplicate") {
+      const direction = action === "splitRight" ? "H" : action === "splitDown" ? "V" : null;
+      if (direction) {
+        if (!canSplitTab(tab)) return;
+        if (tabsRef.current.some(item => item.split?.parentId === id)) {
+          // Changing orientation preserves the terminal and its scrollback.
+          setTabs(previous => previous.map(item => item.split?.parentId === id
+            ? { ...item, split: { parentId: id, direction } } : item));
+          setActiveId(id);
+          return;
+        }
+      }
       const copyId = uid();
       const copy: Tab = { id: copyId, kind: tab.kind, title: tab.title, titleKey: tab.titleKey,
         host: tab.host ? structuredClone(tab.host) : undefined, protocol: tab.protocol, transport: tab.transport };
+      if (direction) {
+        copy.split = { parentId: id, direction };
+        // The primary connection already owns any configured local forwards.
+        if (copy.host) copy.host.tunnelings = [];
+      }
       setTabs(previous => [...previous, copy]);
-      setActiveId(copyId);
+      setActiveId(direction ? id : copyId);
       if (copy.kind === "ssh" && copy.host) {
         void connectTerminal(copyId, copy.host, copy.transport);
       }
       return;
     }
     if (action === "reconnect") { await reconnectTab(id); return; }
-    const ids = tabsRef.current.filter(item => !item.pinned && ["ssh", "local"].includes(item.kind)
+    const ids = tabsRef.current.filter(item => !item.split && !item.pinned && ["ssh", "local"].includes(item.kind)
       && (action === "close" ? item.id === id : action === "closeOthers" ? item.id !== id : true)).map(item => item.id);
     if (!ids.length) return;
     if (confirmClose && !await confirm(t(ids.length === 1 ? "app.confirm.closeTab" : "tabMenu.confirmCloseMany", { count: ids.length }))) return;
@@ -1633,6 +1660,7 @@ export default function App() {
     if (action === "closeOthers") setActiveId(id);
     if (action === "closeAll") setActiveId(WELCOME_ID);
   };
+  splitCurrentRef.current = direction => { void handleTabAction(activeId, direction === "H" ? "splitRight" : "splitDown"); };
 
   // ---------------------------------------------------------------------------
   // Host dialog
@@ -1730,8 +1758,6 @@ export default function App() {
     if (id === "note")       { toggleNotes(activeId); return; }
     if (id === "settings")   { setShowSettings(true); return; }
     if (id === "fullscreen") { toggleFullscreen(); return; }
-    if (id === "split-h")    { handleSplit("H"); return; }
-    if (id === "split-v")    { handleSplit("V"); return; }
     if (id === "sftp") {
       activateSftpTab();
       return;
@@ -1797,7 +1823,7 @@ export default function App() {
           protocol={tab.protocol}
           wslDistro={tab.host?.host}
           localShell={tab.protocol === "Local" ? termSettings.localShell : undefined}
-        /><div className="ai-local-actions"><button className={rightDrawers[tab.id] === "properties" ? "sb-action sb-action--active" : "sb-action"} onClick={() => void handleTabAction(tab.id, "properties")} aria-label={t("tabMenu.properties")} data-tooltip={t("tabMenu.properties")}>ⓘ</button><button className={rightDrawers[tab.id] === "ai" ? "sb-action sb-action--active" : "sb-action"} onClick={() => toggleAi(tab.id)} aria-label={aiLabel("AI 助手", "AI assistant")} data-tooltip={aiLabel("AI 助手", "AI assistant")}><AiIcon/></button></div></div>
+        />{!tab.split && <div className="ai-local-actions"><button className={rightDrawers[tab.id] === "properties" ? "sb-action sb-action--active" : "sb-action"} onClick={() => void handleTabAction(tab.id, "properties")} aria-label={t("tabMenu.properties")} data-tooltip={t("tabMenu.properties")}>ⓘ</button><button className={rightDrawers[tab.id] === "ai" ? "sb-action sb-action--active" : "sb-action"} onClick={() => toggleAi(tab.id)} aria-label={aiLabel("AI 助手", "AI assistant")} data-tooltip={aiLabel("AI 助手", "AI assistant")}><AiIcon/></button></div>}</div>
       );
     }
     if (tab.kind === "sftp") {
@@ -1856,11 +1882,11 @@ export default function App() {
               sessionId={tab.sessionId}
               host={tab.host}
               transport={tab.transport}
-              onSystem={(tab.transport ?? "ssh") === "ssh" ? () => openRightDrawer(tab.id, "monitor", true) : undefined}
+              onSystem={!tab.split && (tab.transport ?? "ssh") === "ssh" ? () => openRightDrawer(tab.id, "monitor", true) : undefined}
               systemOpen={sysOpen}
-              onProperties={() => { void handleTabAction(tab.id, "properties"); }}
+              onProperties={tab.split ? undefined : () => { void handleTabAction(tab.id, "properties"); }}
               propertiesOpen={rightDrawers[tab.id] === "properties"}
-              onAi={() => toggleAi(tab.id)}
+              onAi={tab.split ? undefined : () => toggleAi(tab.id)}
               aiOpen={rightDrawers[tab.id] === "ai"}
               barVisible={statsBarVisibleByTab[tab.id] ?? false}
               onBarVisibleChange={(visible) => setStatsBarVisibleByTab(p => ({ ...p, [tab.id]: visible }))}
@@ -2015,7 +2041,7 @@ export default function App() {
                 <span className="tab-title">{translatedTabTitle(tab, t)}</span>
               </div>
             ))}
-            {tabs.filter(tab => tab.id !== WELCOME_ID && !tab.pinned).map((tab) => (
+            {tabs.filter(tab => tab.id !== WELCOME_ID && !tab.pinned && !tab.split).map((tab) => (
               <div
                 key={tab.id}
                 data-tabid={tab.id}
@@ -2023,7 +2049,7 @@ export default function App() {
                   "tab",
                   tab.id === activeId   ? "active"         : "",
                   tab.id === WELCOME_ID ? "tab-home"        : "",
-                  splitMap[tab.id]      ? "tab-split"       : "",
+                  splitPanes.has(tab.id) ? "tab-split"      : "",
                   dragOverId === tab.id ? "tab--drag-over"  : "",
                   dragSrcId  === tab.id ? "tab--dragging"   : "",
                 ].filter(Boolean).join(" ")}
@@ -2043,12 +2069,14 @@ export default function App() {
                 data-tooltip={translatedTabTitle(tab, t)}
               >
                 <span className="tab-icon">
-                  {tab.id === WELCOME_ID ? "⌂" : tab.kind === "sftp" ? <TabSftpIcon /> : <TabTermIcon />}
+                  {tab.id === WELCOME_ID ? "⌂" : tab.kind === "sftp" ? <TabSftpIcon /> : <TerminalWindowIcon />}
                 </span>
                 <span className="tab-title">{translatedTabTitle(tab, t)}</span>
-                {splitMap[tab.id] && (
-                  <span className="tab-split-indicator" data-tooltip={splitMap[tab.id] === "H" ? t("app.split.h") : t("app.split.v")}>
-                    {splitMap[tab.id] === "H" ? "⬓" : "⬒"}
+                {(splitPanes.get(tab.id)?.length ?? 0) > 1 ? (
+                  <span className="tab-split-indicator" data-tooltip={t("app.split.paneCount", { count: (splitPanes.get(tab.id)?.length ?? 0) + 1 })}>▦</span>
+                ) : splitPanes.has(tab.id) && (
+                  <span className="tab-split-indicator" data-tooltip={t(splitPanes.get(tab.id)?.[0].split?.direction === "H" ? "tabMenu.splitRight" : "tabMenu.splitDown")}>
+                    {splitPanes.get(tab.id)?.[0].split?.direction === "H" ? "◫" : "⬓"}
                   </span>
                 )}
                 {(tab.kind === "ssh" || tab.kind === "local") && (
@@ -2094,7 +2122,7 @@ export default function App() {
               style={{ top: dropdownPos.top, right: dropdownPos.right }}
               onMouseDown={e => e.stopPropagation()}
             >
-              {tabs.filter(t => !(t.id === WELCOME_ID && layoutMode === "Fence") && !t.pinned).map(tab => (
+              {tabs.filter(t => !(t.id === WELCOME_ID && layoutMode === "Fence") && !t.pinned && !t.split).map(tab => (
                 <div
                   key={tab.id}
                   className={[
@@ -2110,7 +2138,7 @@ export default function App() {
                   }}
                 >
                   <span className="tab-icon">
-                    {tab.id === WELCOME_ID ? "⌂" : tab.kind === "sftp" ? <TabSftpIcon /> : <TabTermIcon />}
+                    {tab.id === WELCOME_ID ? "⌂" : tab.kind === "sftp" ? <TabSftpIcon /> : <TerminalWindowIcon />}
                   </span>
                   <span className="tab-dropdown-title">{translatedTabTitle(tab, t)}</span>
                   {hiddenTabIds.has(tab.id) && <span className="tab-hidden-dot" />}
@@ -2169,54 +2197,54 @@ export default function App() {
         {/* ── Content ─────────────────────────────────────────── */}
         <div className="content-with-note">
         <main className="content">
-          {tabs.map((tab) => {
-            const dir = splitMap[tab.id];
+          {tabs.filter(tab => !tab.split).map((tab) => {
+            const secondary = splitPanes.get(tab.id) ?? [];
+            const dir = secondary[0]?.split?.direction;
+            const panes = [tab, ...secondary];
+            const columns = panes.length > 4 ? 3 : 2;
+            const grid = panes.length > 2;
             return (
               <div
                 key={tab.id}
-                className={`terminal-slot${dir ? ` split-active split-${dir}` : ""}`}
+                className="terminal-slot"
                 style={{ display: tab.id === activeId ? "flex" : "none" }}
-                data-split={tab.id}
               >
-                {/* Primary terminal pane */}
-                <div
-                  className="terminal-pane terminal-pane--primary"
-                  style={dir ? { [dir === "H" ? "width" : "height"]: `${splitSizes.current[tab.id] ?? 50}%` } : {}}
-                >
-                  {renderTerminal(tab)}
-                </div>
-
-                {/* Split divider + secondary pane */}
-                {dir && (
-                  <>
-                    <div
-                      className={`split-divider split-divider--${dir}`}
-                      onMouseDown={onSplitDividerMouseDown(tab.id, dir)}
-                    />
-                    <div className="terminal-pane terminal-pane--split">
-                      <div className="split-pane-header">
-                        <span className="split-pane-title">
-                          {dir === "H" ? t("app.split.horizontal") : t("app.split.vertical")}
-                        </span>
-                        <button
-                          className="split-pane-close"
-                          onClick={() => closeSplit(tab.id)}
-                          data-tooltip={t("app.split.closeTip")}
-                        >
-                          ✕
-                        </button>
+                <div className={`terminal-split-layout${dir ? ` split-active split-${dir}` : ""}${grid ? ` split-grid split-grid--${columns}` : ""}`}>
+                  {panes.map((pane, index) => (
+                    <Fragment key={pane.id}>
+                      {dir && !grid && index > 0 && <div
+                        className={`split-divider split-divider--${dir}`}
+                        onPointerDown={event => {
+                          if (event.button !== 0) return;
+                          event.preventDefault();
+                          event.currentTarget.setPointerCapture(event.pointerId);
+                        }}
+                        onPointerMove={event => resizeSplit(panes[index - 1].id, pane.id, dir, event)}
+                      />}
+                      <div className={`terminal-pane terminal-pane--${index === 0 ? "primary" : "split"}`}
+                        style={{ flexGrow: dir && !grid ? splitSizes[pane.id] ?? 1 : 1 }}>
+                        {dir && <div className="split-pane-header">
+                          <span className="split-pane-title" title={translatedTabTitle(pane, t)}>{index + 1}. {translatedTabTitle(pane, t)}</span>
+                          {pane.split && <button type="button" className="split-pane-close"
+                            onClick={() => removeTab(pane.id)}
+                            aria-label={t("app.split.closeTip")} data-tooltip={t("app.split.closeTip")}>✕</button>}
+                        </div>}
+                        <div className="split-pane-content">{renderTerminal(pane)}</div>
                       </div>
-                      <TerminalView
-                        key={`${tab.id}:split`}
-                        sessionId={`${tab.id}:split`}
-                        settings={termSettings}
-                        highlights={highlights}
-                        onRegister={(api) => termApis.current.set(`${tab.id}:split`, api)}
-                        uiTheme={uiTheme}
-                      />
-                    </div>
-                  </>
-                )}
+                    </Fragment>
+                  ))}
+                </div>
+                {dir && <PaneSendBar
+                  panes={panes.map(pane => ({
+                    id: pane.id,
+                    title: translatedTabTitle(pane, t),
+                    detail: pane.host?.host || pane.protocol,
+                    ready: pane.kind === "local" || (!!pane.sessionId && !pane.disconnected),
+                  }))}
+                  maxPanes={MAX_TERMINAL_PANES}
+                  onAddPane={() => setSplitPickerId(tab.id)}
+                  onSend={(paneId, command) => sendToPane(tab.id, paneId, command)}
+                />}
               </div>
             );
           })}
@@ -2274,6 +2302,9 @@ export default function App() {
 
       {/* ── Dialogs ─────────────────────────────────────────── */}
       {tabContext && <TabContextMenu x={tabContext.x} y={tabContext.y}
+        canSplit={canSplitTab(tabs.find(tab => tab.id === tabContext.id))}
+        splitCount={splitPanes.get(tabContext.id)?.length ?? 0}
+        canAddPane={(splitPanes.get(tabContext.id)?.length ?? 0) < MAX_TERMINAL_PANES - 1}
         onClose={() => setTabContext(null)} onAction={action => void handleTabAction(tabContext.id, action)}/>}
       {renameTabId && <NameDialog title={t("tabMenu.rename")}
         initialValue={translatedTabTitle(tabs.find(tab => tab.id === renameTabId) ?? { title: "" } as Tab, t)}
@@ -2314,6 +2345,14 @@ export default function App() {
           onClose={() => setNewTermOpen(false)}
         />
       )}
+      {splitPickerId && <NewTerminalDialog
+        hosts={hosts}
+        treeCanPick={canSplitHost}
+        title={t("tabMenu.splitHost")}
+        onPickHost={host => openSplitHost(splitPickerId, host)}
+        onLocalTerminal={() => openSplitHost(splitPickerId)}
+        onClose={() => setSplitPickerId(null)}
+      />}
       {noteModalTabId === activeId && (
         <NoteDialog mode="dialog" onClose={() => setNoteModalTabId(null)} />
       )}

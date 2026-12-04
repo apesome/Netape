@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "Netape"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3193,7 +3193,7 @@ dependencies = [
 
 [[package]]
 name = "netape-domain"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "netape-store",
@@ -3215,7 +3215,7 @@ dependencies = [
 
 [[package]]
 name = "netape-plugin-package"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek 2.2.0",
@@ -3234,7 +3234,7 @@ dependencies = [
 
 [[package]]
 name = "netape-protocol"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3253,7 +3253,7 @@ dependencies = [
 
 [[package]]
 name = "netape-pty"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -3305,7 +3305,7 @@ dependencies = [
 
 [[package]]
 name = "netape-store"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -3321,7 +3321,7 @@ dependencies = [
 
 [[package]]
 name = "netape-terminal"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "serde",
 ]

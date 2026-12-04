@@ -11,7 +11,7 @@ export interface TerminalApi {
   getSelection: () => string;
   getOutput: (lines: number) => string;
   paste: (text: string) => Promise<void>;
-  execute: (text: string) => Promise<void>;
+  execute: (text: string, options?: { focus?: boolean }) => Promise<void>;
 }
 export function terminalText(term: {buffer: {active: {length:number;getLine:(i:number)=>{translateToString:(trim:boolean)=>string}|undefined}}}, lines: number): string {
   const b=term.buffer.active, result=[];

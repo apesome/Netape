@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { folderBelongsToProtocol } from "../hostTreeProtocol";
 import { compareHostOrder } from "../hostTreeOrder";
 import { useHostReorder } from "../hooks/useHostReorder";
+import { TerminalWindowIcon } from "./icons";
 
 interface Props {
   hosts: Host[];
@@ -18,16 +19,6 @@ interface Props {
   filter?: string;
   protoFilter?: string;
 }
-
-// Transparent host icon (server/rack style, uses current color)
-const HostAvatarIcon = () => (
-  <svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="0.7" y="0.7" width="14.6" height="5.2" rx="1.3" />
-    <rect x="0.7" y="8.1" width="14.6" height="5.2" rx="1.3" />
-    <circle cx="13.2" cy="3.3" r="0.9" fill="currentColor" stroke="none" />
-    <circle cx="13.2" cy="10.7" r="0.9" fill="currentColor" stroke="none" />
-  </svg>
-);
 
 const PersonIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -364,7 +355,7 @@ export default function HostTree({
                 /* ── Host row: avatar + inline name and connection details ── */
                 <>
                   <div className="tree-host-avatar">
-                    <HostAvatarIcon />
+                    <TerminalWindowIcon />
                   </div>
                   {isRenaming ? (
                     <input
