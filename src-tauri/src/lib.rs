@@ -1,4 +1,5 @@
 mod app_state;
+mod app_update;
 mod ai;
 mod ai_usage;
 mod ai_catalog;
@@ -213,6 +214,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_update_supported,
+            app_update::app_update_check,
             ai::ai_config_get,
             ai_usage::ai_usage_get,
             ai_catalog::ai_catalog_cached,
