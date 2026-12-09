@@ -28,11 +28,11 @@ mod win {
     use std::ptr;
 
     use winapi::um::shellapi::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON};
-    use winapi::um::winuser::{DestroyIcon, GetIconInfo, ICONINFO};
     use winapi::um::wingdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
     };
+    use winapi::um::winuser::{DestroyIcon, GetIconInfo, ICONINFO};
 
     pub fn icon_b64(path: &str) -> Result<String, String> {
         let (w, h, rgba) = extract_rgba(path)?;
@@ -204,7 +204,8 @@ mod mac {
                 return Err("failed to create NSBitmapImageRep".into());
             }
 
-            let ctx: id = msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: bitmap];
+            let ctx: id =
+                msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: bitmap];
             if ctx == nil {
                 let _: () = msg_send![pool, drain];
                 return Err("failed to create graphics context".into());

@@ -12,7 +12,7 @@ Netape は [apesome](https://github.com/apesome) が開発するターミナル�
 | macOS | Intel x64 / Apple Silicon ARM64 | DMG |
 | Linux | x64 / ARM64 | DEB / AppImage |
 
-[最新リリース](https://github.com/apesome/Netape/releases/latest) から対応するものを選んでください。Linux x64 は Ubuntu 22.04、ARM64 は Ubuntu 24.04 を基準とし、WebKitGTK 4.1 が必要です。macOS は Developer ID 署名・公証未対応です。SHA-256 と、macOS/Linux 向けのソースコミット情報を同梱しています。CI はネイティブビルドとパッケージを確認し、デスクトップ上の対話操作は未検証です。
+[最新リリース](https://github.com/apesome/Netape/releases/latest) から対応するものを選んでください。Linux x64 は Ubuntu 22.04、ARM64 は Ubuntu 24.04 を基準とし、WebKitGTK 4.1 が必要です。macOS の Developer ID 署名・公証については各リリースを確認してください。SHA-256 と、macOS/Linux 向けのソースコミット情報を同梱しています。CI はネイティブビルドとパッケージを確認し、デスクトップ上の対話操作は未検証です。
 
 ## 主な機能
 
@@ -118,7 +118,7 @@ node --test tests/*.test.mjs
 
 署名付き HTTPS 一覧、環境別ダウンロード、進捗、キャンセル、検証付きインストールに対応しました。ローカルからの追加も利用できます。プラグインは `plugin.json` と JSON-RPC で通信する独立した実行ファイルで構成されます。
 
-FTP は Windows x64、macOS Intel / Apple Silicon、Linux x64 / ARM64 に対応します。SMB 1.0.0 は macOS と Linux の SMB 2/3 に対応するため、クロスプラットフォーム SMB に対応した Netape が必要です。公開済みパッケージは[署名付き一覧](https://apesome.github.io/Netape/plugins/v1/index.json)を参照してください。[プラグイン公開手順](docs/plugin-distribution.md)と [GitHub リリース手順](docs/github-release.md)もご覧ください。
+FTP は Windows x64、macOS Intel / Apple Silicon、Linux x64 / ARM64 に対応します。SMB 1.0.0 は macOS と Linux の SMB 2/3 に対応するため、クロスプラットフォーム SMB に対応した Netape が必要です。公開済みパッケージは[署名付き一覧](https://apesome.github.io/Netape/plugins/v4/index.json)を参照してください。[プラグイン公開手順](docs/plugin-distribution.md)と [GitHub リリース手順](docs/github-release.md)もご覧ください。
 
 [Issues](https://github.com/apesome/Netape/issues)には OS、アプリのバージョン、再現手順、機密情報を除いたログを添えてください。パスワードや秘密鍵は投稿しないでください。
 

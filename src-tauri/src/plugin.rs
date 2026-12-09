@@ -148,9 +148,7 @@ impl PluginManager {
             .lock()
             .unwrap()
             .iter()
-            .find(|p| {
-                p.manifest.kind == kind && p.manifest.protocol.eq_ignore_ascii_case(protocol)
-            })
+            .find(|p| p.manifest.kind == kind && p.manifest.protocol.eq_ignore_ascii_case(protocol))
             .map(|p| (p.manifest.clone(), bin_path(&p.manifest, &p.dir)))
     }
 }
@@ -167,6 +165,7 @@ fn bin_path(manifest: &PluginManifest, dir: &Path) -> PathBuf {
 
 /// A running plugin sidecar process and its JSON-RPC channel.
 pub struct PluginSession {
+    pub(crate) event_prefix: String,
     child: Mutex<Child>,
     stdin: Mutex<ChildStdin>,
     pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>,
@@ -210,7 +209,9 @@ impl PluginSession {
         let active = Arc::new(AtomicBool::new(true));
         let active_reader = active.clone();
 
+        let reader_prefix = event_prefix.clone();
         std::thread::spawn(move || {
+            let event_prefix = reader_prefix;
             let reader = BufReader::new(stdout);
             for line in reader.lines() {
                 let Ok(line) = line else { break };
@@ -252,6 +253,7 @@ impl PluginSession {
         });
 
         Ok(Arc::new(PluginSession {
+            event_prefix,
             child: Mutex::new(child),
             stdin: Mutex::new(stdin),
             pending,

@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
 import type { Host } from "../types";
 import HostTree from "./HostTree";
+import HostImportDialog, { type HostTransferAction, type HostTransferScope } from "./HostImportDialog";
 import ConfirmDialog, { useConfirm } from "./ConfirmDialog";
 import NameDialog from "./NameDialog";
 import { toast } from "./Toast";
@@ -66,7 +68,13 @@ export default function WelcomeTab({
   const [emptyNewMenuOpen, setEmptyNewMenuOpen] = useState(false);
   const [currentGroupId, setCurrentGroupId] = useState("0");
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
-  const [gridCtx, setGridCtx] = useState<null | { x: number; y: number; kind: "folder" | "host"; item: Host }>(null);
+  const [gridCtx, setGridCtx] = useState<null | (
+    { x: number; y: number } & (
+      { kind: "folder" | "host"; item: Host } | { kind: "category"; protocol: string }
+    )
+  )>(null);
+  const backupBusy = useRef(false);
+  const [importScope, setImportScope] = useState<HostTransferScope>();
   const [renameTarget, setRenameTarget] = useState<Host | null>(null);
   const [newFolderTarget, setNewFolderTarget] = useState<{ parentId: string; nextGroupId?: string } | null>(null);
   const protoBadgeRef = useRef<HTMLDivElement>(null);
@@ -265,6 +273,72 @@ export default function WelcomeTab({
     setGridCtx({ x: e.clientX, y: e.clientY, kind, item });
   };
 
+  const openCategoryCtx = (event: React.MouseEvent, protocol: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setProtoDropOpen(false);
+    setGridCtx({ x: event.clientX, y: event.clientY, kind: "category", protocol });
+  };
+
+  const hostBackup = async (mode: HostTransferAction, folderId: string, protocol = activeProtocol) => {
+    setGridCtx(null);
+    if (backupBusy.current) return;
+    const scope = { folderId, protocol };
+    if (mode === "import") {
+      setImportScope(scope);
+      return;
+    }
+    backupBusy.current = true;
+    try {
+      const extension = mode === "exportCsv" ? "csv" : "json";
+      const path = await save({
+        defaultPath: `netape-${protocol.toLowerCase()}-hosts.${extension}`,
+        filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+      });
+      if (typeof path !== "string") return;
+      const count = await invoke<number>(mode === "exportCsv" ? "host_export_csv" : "host_export_backup", { path, scope });
+      toast(t("host.backup.exported", { count }), "success");
+    } catch (error) {
+      toast(String(error));
+    } finally {
+      backupBusy.current = false;
+    }
+  };
+
+  const backupItems = (folderId: string, protocol = activeProtocol) => (
+    <>
+      <div className="ctx-item" onClick={() => void hostBackup("import", folderId, protocol)}>
+        {t("host.backup.import")}
+      </div>
+      <div className="ctx-item ctx-item--has-sub">
+        <span>{t("host.backup.export")}</span>
+        <span className="ctx-sub-arrow" aria-hidden="true">›</span>
+        <div className="ctx-sub">
+          <div className="ctx-item" onClick={(event) => { event.stopPropagation(); void hostBackup("export", folderId, protocol); }}>
+            {t("host.backup.exportJson")}
+          </div>
+          <div className="ctx-item" onClick={(event) => { event.stopPropagation(); void hostBackup("exportCsv", folderId, protocol); }}>
+            {t("host.backup.exportCsv")}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+
+  const importDestination = (scope: HostTransferScope) => {
+    const path = [];
+    const seen = new Set<string>();
+    let id = scope.folderId;
+    while (id !== "0" && !seen.has(id)) {
+      seen.add(id);
+      const folder = hostsById.get(id);
+      if (!folder) break;
+      path.unshift(folder.name);
+      id = folder.parentId;
+    }
+    return [scope.protocol, ...path].join(" / ");
+  };
+
   return (
     <>
       <div
@@ -292,6 +366,7 @@ export default function WelcomeTab({
               <button
                 className="proto-prefix-btn"
                 onClick={() => setProtoDropOpen((v) => !v)}
+                onContextMenu={event => openCategoryCtx(event, activeProtocol)}
                 data-tooltip={t("host.switchType")}
               >
                 <span className="proto-prefix-icon">{curProto.icon}</span>
@@ -304,6 +379,7 @@ export default function WelcomeTab({
                   <div
                       key={p.value}
                       className={`proto-prefix-drop-item${protoFilter === p.value ? " active" : ""}`}
+                      onContextMenu={event => openCategoryCtx(event, p.value)}
                       onClick={() => {
                         if (p.value !== protoFilter) {
                           setCurrentGroupId("0");
@@ -381,6 +457,11 @@ export default function WelcomeTab({
                           className={`welcome-grid-crumb${crumb.id === currentGroupId ? " active" : ""}${dropTarget?.id === crumb.id ? " host-card--drop-inside" : ""}`}
                           data-host-order-id={crumb.id}
                           onClick={() => setCurrentGroupId(crumb.id)}
+                          onContextMenu={event => {
+                            const folder = hostsById.get(crumb.id);
+                            if (folder) openGridCtx(event, "folder", folder);
+                            else openCategoryCtx(event, activeProtocol);
+                          }}
                         >
                           {crumb.name}
                         </button>
@@ -482,6 +563,7 @@ export default function WelcomeTab({
           onNewFolder={onNewFolder}
           onRename={onRename}
           onReorder={onDeleteHost}
+          onBackup={hostBackup}
           filter={query}
           protoFilter={protoFilter}
                 />
@@ -493,13 +575,17 @@ export default function WelcomeTab({
       {confirmState && (
         <ConfirmDialog message={confirmState.message} onOk={handleOk} onCancel={handleCancel} okText={t("host.delete")} />
       )}
+      {importScope && (
+        <HostImportDialog scope={importScope} destination={importDestination(importScope)}
+          onClose={() => setImportScope(undefined)} onImported={onDeleteHost} />
+      )}
       {gridCtx && (
         <div
           ref={gridCtxRef}
           className="ctx-menu"
           style={{ top: gridCtx.y, left: gridCtx.x }}
         >
-          {gridCtx.kind === "folder" ? (
+          {gridCtx.kind === "category" ? backupItems("0", gridCtx.protocol) : gridCtx.kind === "folder" ? (
             <>
               <div
                 className="ctx-item"
@@ -520,6 +606,8 @@ export default function WelcomeTab({
               >
                 {t("host.newFolderPlaceholder")}
               </div>
+              {backupItems(gridCtx.item.id)}
+              <div className="ctx-divider" />
               <div
                 className="ctx-item"
                 onClick={() => {

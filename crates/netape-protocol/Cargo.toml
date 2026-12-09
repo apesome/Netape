@@ -23,6 +23,7 @@ tokio       = { version = "1", features = ["full"] }
 tokio-socks = "0.5"
 base64      = "0.22"
 rand        = "0.10"
+tempfile    = "3"
 
 netape-domain = { path = "../netape-domain" }
 dirs.workspace = true

@@ -1,3 +1,4 @@
+pub mod download_file;
 pub mod error;
 pub mod keygen;
 pub mod ssh;

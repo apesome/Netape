@@ -19,6 +19,7 @@ pub mod tunneling;
 
 pub use channel::{PtyChannel, PtyHandle, PtySize};
 pub use config::{KbiPrompt, KbiResponder, PrivateKeyEntry, SshConfig};
+pub use known_hosts::{HostKeyPrompt, HostKeyResponder};
 pub use session::SshSession;
 pub use sftp::SftpChannel;
 
@@ -30,11 +31,11 @@ pub async fn connect(config: &SshConfig) -> ProtocolResult<SshSession> {
     session::connect(config).await
 }
 
-/// Like [`connect`], but with a keyboard-interactive responder for answering
-/// server challenge prompts.
+/// Connect with optional responders for authentication and host trust prompts.
 pub async fn connect_with(
     config: &SshConfig,
     kbi: Option<KbiResponder>,
+    host_key: Option<HostKeyResponder>,
 ) -> ProtocolResult<SshSession> {
-    session::connect_with(config, kbi).await
+    session::connect_with(config, kbi, host_key).await
 }

@@ -135,10 +135,11 @@ mockIPC(async (cmd, args: any = {}) => {
   if (cmd === "local_home_dir") return "C:/Users/demo/Projects";
   if (cmd === "local_list_drives") return ["C:/"];
   if (cmd === "local_list_dir" || cmd === "sftp_list_dir") return files(args.path);
+  if (cmd === "ssh_disk_stats") return [{ mount:"/", used:28, total:100, pct:28 }, { mount:"/srv", used:72, total:250, pct:29 }];
   if (cmd === "ssh_server_stats") return {
     cpuCores: 4, cpuTotal: 0, cpuIdle: 0, cpuPct: 24, cpuPerCore: [],
     memTotal: 8589934592, memFree: 4353687552, memBuffers: 50331648, memCached: 1107296256,
-    swapTotal: 2147483648, swapFree: 2147483648, disks: [{ mount:"/", used:28, total:100, pct:28 }, { mount:"/srv", used:72, total:250, pct:29 }],
+    swapTotal: 2147483648, swapFree: 2147483648,
     netIfaces: [{ name:"eth0", rx:10485760, tx:5242880 }], topProcs: [
       { pid:"2481", memPct:9.8, cmd:"demo-server" }, { pid:"3104", memPct:5.1, cmd:"postgres" }, { pid:"1502", memPct:2.3, cmd:"nginx" },
     ], ts: Date.now(),

@@ -14,7 +14,10 @@ pub fn settings_set(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<(), String> {
-    state.store.set_setting(&key, &value).map_err(|e| e.to_string())?;
+    state
+        .store
+        .set_setting(&key, &value)
+        .map_err(|e| e.to_string())?;
     if key == "Setting.Appearance.backgroundRunning" {
         if let Some(tray) = app.tray_by_id("main-tray") {
             let _ = tray.set_visible(value != "false");

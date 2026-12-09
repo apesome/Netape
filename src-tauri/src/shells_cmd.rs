@@ -100,7 +100,9 @@ fn find_on_path(name: &str) -> Option<String> {
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let aliases_prefix = {
-        let local = std::env::var("LOCALAPPDATA").unwrap_or_default().to_lowercase();
+        let local = std::env::var("LOCALAPPDATA")
+            .unwrap_or_default()
+            .to_lowercase();
         format!("{}\\microsoft\\windowsapps", local)
     };
     text.lines()
@@ -151,10 +153,7 @@ fn detect_cmd() -> Option<DiscoveredShell> {
 fn detect_powershell() -> Option<DiscoveredShell> {
     let path = find_on_path("powershell").or_else(|| {
         let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
-        let p = format!(
-            "{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-            sys
-        );
+        let p = format!("{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", sys);
         std::path::Path::new(&p).exists().then_some(p)
     })?;
     Some(DiscoveredShell {
@@ -177,8 +176,7 @@ fn detect_pwsh() -> Option<DiscoveredShell> {
             .filter(|p| std::path::Path::new(p).exists())
         })
         .or_else(|| {
-            let pf = std::env::var("ProgramFiles")
-                .unwrap_or_else(|_| "C:\\Program Files".into());
+            let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
             let p = format!("{}\\PowerShell\\7\\pwsh.exe", pf);
             std::path::Path::new(&p).exists().then_some(p)
         })?;
@@ -240,8 +238,7 @@ fn detect_git_bash() -> Option<DiscoveredShell> {
         .map(|p| format!("{}\\bin\\bash.exe", p))
         .filter(|p| std::path::Path::new(p).exists())
         .or_else(|| {
-            let pf = std::env::var("ProgramFiles")
-                .unwrap_or_else(|_| "C:\\Program Files".into());
+            let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
             let p = format!("{}\\Git\\bin\\bash.exe", pf);
             std::path::Path::new(&p).exists().then_some(p)
         })?;

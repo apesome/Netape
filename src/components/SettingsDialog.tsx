@@ -8,6 +8,7 @@ import KeyHighlightDialog from "./KeyHighlightDialog";
 import AiSettings from "./AiSettings";
 import AboutPanel from "./AboutPanel";
 import PluginSettings from "./PluginSettings";
+import { loadShortcuts, SHORTCUTS, shortcutStorageKey, type Shortcut, type ShortcutOverrides } from "../appShortcuts";
 import { AiIcon, aiLabel } from "./AiCommon";
 
 export type SettingsSection = "appearance" | "terminal" | "keyshortcuts" | "sftp" | "plugins" | "ai" | "keymgr" | "highlight" | "about";
@@ -107,18 +108,6 @@ const FIELD_KEYS: Record<keyof Settings, string> = {
 
 const SECTION_IDS: Section[] = ["appearance", "terminal", "sftp", "ai", "keyshortcuts", "keymgr", "highlight", "plugins", "about"];
 
-const SHORTCUT_KEYS: { key: string; windows: string; mac: string }[] = [
-  { key: "shortcut.newHost",          windows: "Ctrl+N",         mac: "Cmd+N" },
-  { key: "shortcut.toggleSidebar",    windows: "Ctrl+Shift+B",   mac: "Cmd+Shift+B" },
-  { key: "shortcut.closeTab",         windows: "Ctrl+W",         mac: "Cmd+W" },
-  { key: "shortcut.nextTab",          windows: "Ctrl+Tab",       mac: "Cmd+Tab" },
-  { key: "shortcut.prevTab",          windows: "Ctrl+Shift+Tab", mac: "Cmd+Shift+Tab" },
-  { key: "shortcut.settings",         windows: "Ctrl+Shift+S",   mac: "Cmd+Shift+S" },
-  { key: "shortcut.newLocalTerminal", windows: "Ctrl+T",         mac: "Cmd+T" },
-  { key: "shortcut.notes",            windows: "Ctrl+Shift+P",   mac: "Cmd+Shift+P" },
-  { key: "shortcut.sftp",             windows: "Ctrl+Shift+G",   mac: "Cmd+Shift+G" },
-];
-
 // ── Icons for pill selectors ─────────────────────────────────────────────
 const IcoSun = () => (
   <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -209,7 +198,18 @@ const SECTION_ICONS: Record<Section, React.ReactNode> = {
   about: <IcoAbout />,
 };
 
-export default function SettingsDialog({ onClose, onApply, onHighlightsChange, initialSection = "appearance" }: { onClose: () => void; onApply?: (key: string, value: string) => void; onHighlightsChange?: () => void; initialSection?: SettingsSection }) {
+export default function SettingsDialog({ onClose, onApply, onHighlightsChange, onShortcutsChange, initialSection = "appearance" }: { onClose: () => void; onApply?: (key: string, value: string) => void; onHighlightsChange?: () => void; onShortcutsChange?: (shortcuts: ShortcutOverrides) => void; initialSection?: SettingsSection }) {
+  const [shortcuts, setShortcuts] = useState(loadShortcuts);
+  const changeShortcut = (id: Shortcut, value: string) => {
+    const next = { ...shortcuts };
+    if (value) next[id] = value;
+    else delete next[id];
+    try {
+      localStorage.setItem(shortcutStorageKey, JSON.stringify(next));
+    } catch { /* The binding still applies to the current window. */ }
+    setShortcuts(next);
+    onShortcutsChange?.(next);
+  };
   const t = useT();
   const isMac = /mac/i.test(navigator.platform || navigator.userAgent || "");
   const [section, setSection] = useState<Section>(initialSection);
@@ -582,12 +582,19 @@ export default function SettingsDialog({ onClose, onApply, onHighlightsChange, i
                   <span>{t("shortcuts.col.action")}</span>
                   <span>{t("shortcuts.col.key")}</span>
                 </div>
-                {SHORTCUT_KEYS.map((r, i) => (
-                  <div className="shortcuts-row" key={i}>
-                    <span className="shortcut-action">{t(r.key)}</span>
-                    <kbd className="shortcut-key">{isMac ? r.mac : r.windows}</kbd>
-                  </div>
-                ))}
+                {(Object.keys(SHORTCUTS) as Shortcut[]).map(id => {
+                  const prefix = isMac ? "Cmd+" : "Ctrl+";
+                  return <div className="shortcuts-row" key={id}>
+                    <span className="shortcut-action">{t(`shortcut.${id}`)}</span>
+                    <select className="sctl" value={shortcuts[id] ?? ""} aria-label={t(`shortcut.${id}`)}
+                      onChange={event => changeShortcut(id, event.target.value)}>
+                      <option value="">{prefix + SHORTCUTS[id]}</option>
+                      {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => `Shift+Alt+${letter}`)
+                        .filter(value => value === shortcuts[id] || !Object.values(shortcuts).includes(value))
+                        .map(value => <option key={value} value={value}>{prefix + value}</option>)}
+                    </select>
+                  </div>;
+                })}
               </div>
             </>)}
 

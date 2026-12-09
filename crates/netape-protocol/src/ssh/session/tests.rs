@@ -1,4 +1,5 @@
 use super::*;
+use crate::ssh::config::TunnelingKind;
 use russh::{keys::ssh_key::Algorithm, keys::PrivateKey, server, Channel};
 use std::time::Duration;
 use tokio::{
@@ -51,9 +52,10 @@ async fn connect_test_server(
         server::run_stream(server_config, server_io, EchoServer).await.unwrap()
     });
     let config = SshConfig::test("test", 22, "test", "test");
+    let directory = tempfile::tempdir().unwrap();
     let handler = ClientHandler {
-        // A directory path keeps this test from writing to the user's known_hosts.
-        known_hosts: Arc::new(KnownHostsVerifier::new(std::env::temp_dir())),
+        known_hosts: Arc::new(KnownHostsVerifier::new(directory.path().join("known_hosts"))),
+        host_key_responder: Some(Arc::new(|_| Box::pin(async { true }))),
         server_host: "test".into(),
         server_port: 22,
     };
@@ -122,4 +124,25 @@ async fn socks_port_can_be_reused_after_ssh_disconnect() {
     })
     .await
     .expect("SSH forwarding and reconnect should complete");
+}
+
+
+#[tokio::test]
+async fn connection_status_tracks_transport_closure() {
+    timeout(Duration::from_secs(10), async {
+        let config = Arc::new(server::Config {
+            keys: vec![PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()],
+            ..server::Config::default()
+        });
+        let (session, server) = connect_test_server(config).await;
+        assert!(!session.is_closed());
+        // Finishing an individual channel must not mark the connection offline.
+        let channel = session.handle.channel_open_session().await.unwrap();
+        channel.close().await.unwrap();
+        assert!(!session.is_closed());
+        server.disconnect(russh::Disconnect::ByApplication, "closed".into(), "en".into()).await.unwrap();
+        while !session.is_closed() {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
 }

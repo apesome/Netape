@@ -38,7 +38,9 @@ pub async fn app_update_check(
         .into_iter()
         .filter(|url| match source {
             UpdateSource::Cnb => url.host_str() == Some("cnb.cool"),
-            UpdateSource::Github => matches!(url.host_str(), Some("apesome.github.io" | "github.com")),
+            UpdateSource::Github => {
+                matches!(url.host_str(), Some("apesome.github.io" | "github.com"))
+            }
         })
         .collect::<Vec<_>>();
     if endpoints.is_empty() {

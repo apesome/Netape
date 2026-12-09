@@ -74,6 +74,12 @@ Get-ChildItem target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe,
 
 EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和侧栏。MSI 的产品图标、横幅和欢迎页使用相同品牌素材。素材位于 `src-tauri/installer/`，路径在 `src-tauri/tauri.conf.json` 中配置。MSI 文件在资源管理器里显示的图标由 Windows 的文件类型关联决定。
 
+## macOS 签名和公证
+
+在 GitHub Actions 的仓库 Secrets 中配置 `APPLE_CERTIFICATE`（Base64 编码的 Developer ID Application 证书与私钥 .p12）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_PASSWORD`（应用专用密码）和 `APPLE_TEAM_ID`。可参考 [Tauri macOS 签名指南](https://v2.tauri.app/distribute/sign/macos/)。
+
+凭据齐全后，发布流程会检查应用签名和公证票据，再提交 DMG 进行公证并检查票据。所有 Apple 凭据均未配置时，继续生成未通过 Apple 公证的安装包。部分配置会使此次 macOS 打包失败。
+
 ## CNB 下载镜像
 
 [Netape 的 CNB 仓库](https://cnb.cool/apesome/Netape)提供安装包镜像。GitHub Actions 的 **Mirror Netape release to CNB** 在发布流程成功后同步，也可手动填写版本标签补发。

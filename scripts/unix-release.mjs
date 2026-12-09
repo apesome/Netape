@@ -192,7 +192,7 @@ async function publish() {
   catalog.generatedAt = Math.floor(Date.now() / 1000);
   catalog.expiresAt = catalog.generatedAt + 60 * 86400;
   writePluginCatalogs(join(output, 'site'), catalog, privateKey, signature.keyId);
-  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. macOS builds are not Developer ID signed or notarized. FTP, SMB, S3, Serial and WebDAV plugin packages are available for the published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
+  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. FTP, SMB, S3, Serial and WebDAV plugin packages are available for the published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
   const marker = '\n## macOS and Linux packages\n';
   const notes = join(output, 'unix-release-notes.md');
   writeFileSync(notes, appRelease.body.split(marker)[0] + section + `Platform package source: https://github.com/${repository}/tree/${commit}\n`);

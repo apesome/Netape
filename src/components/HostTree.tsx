@@ -16,6 +16,7 @@ interface Props {
   onNewFolder: (parentId: string, name: string, protocol?: string) => void;
   onRename: (id: string, name: string) => void;
   onReorder?: () => void;
+  onBackup?: (mode: import("./HostImportDialog").HostTransferAction, parentId: string) => void;
   filter?: string;
   protoFilter?: string;
 }
@@ -68,6 +69,7 @@ export default function HostTree({
   onNewFolder,
   onRename,
   onReorder,
+  onBackup,
   filter = "",
   protoFilter = "",
 }: Props) {
@@ -490,6 +492,26 @@ export default function HostTree({
                 </div>
               )}
             </div>
+          )}
+
+          {ctx.isFolder && onBackup && (
+            <>
+              <div className="ctx-item" onClick={() => { setCtx(null); onBackup("import", ctxParentId); }}>
+                {t("host.backup.import")}
+              </div>
+              <div className="ctx-item ctx-item--has-sub">
+                <span>{t("host.backup.export")}</span>
+                <span className="ctx-sub-arrow" aria-hidden="true">›</span>
+                <div className="ctx-sub">
+                  <div className="ctx-item" onClick={(event) => { event.stopPropagation(); setCtx(null); onBackup("export", ctxParentId); }}>
+                    {t("host.backup.exportJson")}
+                  </div>
+                  <div className="ctx-item" onClick={(event) => { event.stopPropagation(); setCtx(null); onBackup("exportCsv", ctxParentId); }}>
+                    {t("host.backup.exportCsv")}
+                  </div>
+                </div>
+              </div>
+            </>
           )}
 
           {/* HOST: copy */}

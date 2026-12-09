@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useLayoutEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { Host, SftpSettings } from "../types";
 import { PROTOCOLS, getProtocol, useAvailableProtocols, isTransferProtocol } from "../protocols";
@@ -408,12 +408,14 @@ const rcmd = (p: TransferProvider | undefined, op: string) => `${p ?? "sftp"}_${
 /** Remote event channel, e.g. ("ftp","progress","tid") → "ftp://progress/tid". */
 const revt = (p: TransferProvider | undefined, evt: string, id: string) => `${p ?? "sftp"}://${evt}/${id}`;
 /** Features the built-in SFTP backend has that the FTP plugin does not. */
+const usesPluginDirectoryTransfer = (provider: TransferProvider | undefined) =>
+  provider === "ftp" || provider === "webdav" || provider === "s3";
+
 const providerCaps = (p: TransferProvider | undefined) => ({
   chmod:     (p ?? "sftp") === "sftp",
   edit:      (p ?? "sftp") === "sftp",
   exec:      (p ?? "sftp") === "sftp",
-  dirXfer:   ["sftp", "smb"].includes(p ?? "sftp"),   // recursive directory upload/download
-  conflict:  (p ?? "sftp") === "sftp",   // pre-transfer conflict resolution
+    conflict:  (p ?? "sftp") === "sftp",   // pre-transfer conflict resolution
   pause:     (p ?? "sftp") === "sftp",   // pause/resume transfers
 });
 
@@ -446,7 +448,8 @@ type SortCol = "name" | "type" | "size" | "date" | "perms" | "owner";
 interface SubFile extends TransferClock {
   relPath:  string;          // relative path, e.g. "subfolder/file.txt"
   name:     string;
-  status:   "pending" | "running" | "done";
+  status:   "pending" | "running" | "done" | "error";
+  error?: string;
   transferred: number;
   total:    number;
   startedAt: number;
@@ -481,6 +484,7 @@ interface Transfer extends TransferClock {
   subFiles?:  SubFile[];
   paused?:    boolean;
   provider?:  TransferProvider;  // transfer backend (gates pause/resume etc.)
+  retry?: () => Promise<void>;
 }
 
 interface XferCtxMenu { x: number; y: number; transfer: Transfer; }
@@ -1771,18 +1775,19 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
     onDone: () => void,
     isDir = false,
     provider: TransferProvider = "sftp",
+    retry?: () => Promise<void>,
   ): Promise<void> => {
     setTransfers(prev => [...prev, {
       id, name, direction, status: "pending",
       transferred: 0, total: 0, srcPath, dstPath, speed: 0,
-      startedAt: Date.now(), isDir, subFiles: isDir ? [] : undefined, provider,
+      startedAt: Date.now(), isDir, subFiles: isDir ? [] : undefined, provider, retry,
     }]);
     const unsubs: Promise<UnlistenFn>[] = [];
     const cleanup = () => Promise.all(unsubs).then(fns => fns.forEach(fn => fn()));
     unsubs.push(listen<{ transferred: number; total: number }>(revt(provider, "progress", id), ev => {
       const now = Date.now();
       setTransfers(prev => prev.map(t => {
-        if (t.id !== id) return t;
+        if (t.id !== id || t.status === "done" || t.status === "error") return t;
         const dt = now - (t.lastAt ?? now);
         const dx = ev.payload.transferred - (t.lastXfer ?? 0);
         const speed = dt > 80 && dx > 0 ? dx / (dt / 1000) : t.speed;
@@ -1796,7 +1801,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
     unsubs.push(listen<{ transferred: number; total: number } | null>(revt(provider, "done", id), ev => {
       const p = ev.payload;
       setTransfers(prev => prev.map(t => {
-        if (t.id !== id) return t;
+        if (t.id !== id || t.status === "done" || t.status === "error") return t;
         // Use payload values (from sftp_upload/sftp_download) when available; fall back to
         // accumulated state (from dir transfers or if events were missed for small files).
         const finalTotal = (p?.total ?? 0) || t.total;
@@ -1814,7 +1819,9 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
       const msg = ev.payload || i18nT("sftp.xfer.unknownError");
       setTransfers(prev => prev.map(t => t.id === id
         ? { ...t, status: "error", error: msg, speed: 0,
-            elapsedMs: Date.now() - t.startedAt } : t));
+            elapsedMs: Date.now() - t.startedAt,
+            subFiles: t.subFiles?.map(f => f.status === "running"
+              ? { ...f, status: "error" as const, error: msg, speed: 0 } : f) } : t));
       toast(msg, "error", i18nT("sftp.error.transferTitle", { name }));
       cleanup();
     }));
@@ -1847,7 +1854,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
         if (hiddenSubPathsRef.current.get(id)?.has(relPath)) return;
         const now = Date.now();
         setTransfers(prev => prev.map(t => {
-          if (t.id !== id) return t;
+          if (t.id !== id || t.status === "done" || t.status === "error") return t;
           const subs = [...(t.subFiles ?? [])];
           const idx = subs.findIndex(f => f.relPath === relPath);
           if (idx === -1) {
@@ -1935,12 +1942,19 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
       }
 
       const remoteProvider = providerOf(isUpload ? destTab.sftpId : srcTab?.sftpId);
-      if (entry.isDir && !providerCaps(remoteProvider).dirXfer) {
-        toast(i18nT("sftp.error.dirTransferUnsupported", { provider: remoteProvider.toUpperCase(), name: entry.name }));
-        continue;
-      }
       try {
         const direction = isUpload ? "up" as const : "down" as const;
+        if (entry.isDir && usesPluginDirectoryTransfer(remoteProvider)) {
+          const tid = crypto.randomUUID();
+          await trackTransfer(tid, entry.name, direction, entry.path, destPath, refresh, true, remoteProvider);
+          try {
+            await invoke("plugin_transfer_directory", {
+              sftpId: isUpload ? destTab.sftpId : srcTab!.sftpId, transferId: tid, upload: isUpload,
+              localPath: isUpload ? entry.path : destPath, remotePath: isUpload ? destPath : entry.path,
+            });
+          } catch (error) { await emit(revt(remoteProvider, "error", tid), String(error)); }
+          continue;
+        }
         // For FTP: register event listeners BEFORE starting the transfer so that
         // progress/done events emitted immediately after the command is sent are
         // not lost (the listen() IPC is async and takes ~20ms to register).
@@ -1962,7 +1976,40 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
           continue;
         }
 
-        // SFTP / dir transfers: backend generates tid and returns it before events arrive.
+        if (!isUpload && !entry.isDir && remoteProvider === "sftp") {
+          const startDownload = async (overwrite: boolean): Promise<void> => {
+            const tid = crypto.randomUUID();
+            await trackTransfer(tid, entry.name, "down", entry.path, destPath, refresh, false, "sftp", () => startDownload(false));
+            if (overwrite) applyAllRef.current.set(tid, "overwrite");
+            try {
+              await invoke("sftp_download", {
+                sftpId: srcTab!.sftpId, remotePath: entry.path, localPath: destPath, transferId: tid,
+              });
+            } catch (error) {
+              await emit(revt("sftp", "error", tid), String(error));
+            }
+          };
+          await startDownload(resolvedAction === "overwrite");
+          continue;
+        }
+
+        // Install listeners before starting SFTP uploads, including empty / tiny folders.
+        if (isUpload && remoteProvider === "sftp") {
+          const tid = crypto.randomUUID();
+          if (resolvedAction === "overwrite") applyAllRef.current.set(tid, "overwrite");
+          await trackTransfer(tid, entry.name, direction, entry.path, destPath, refresh, entry.isDir, remoteProvider);
+          try {
+            await invoke(entry.isDir ? "sftp_upload_dir" : "sftp_upload", {
+              sftpId: destTab.sftpId, transferId: tid,
+              ...(entry.isDir ? { localDir: entry.path, remoteBase: destTab.path }
+                : { localPath: entry.path, remotePath: destPath }),
+              preserveMtime: sftpSettings.preserveMtime,
+            });
+          } catch (error) { await emit(revt(remoteProvider, "error", tid), String(error)); }
+          continue;
+        }
+
+        // SFTP uploads and native directory transfers return the generated ID.
         let tid: string;
         if (isUpload) {
           tid = entry.isDir
@@ -2021,13 +2068,32 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
 
     const remoteProvider = providerOf(destTab.sftpId);
     for (const s of stats) {
-      if (s.isDir && !providerCaps(remoteProvider).dirXfer) {
-        toast(i18nT("sftp.error.dirTransferUnsupported", { provider: remoteProvider.toUpperCase(), name: s.name }));
-        continue;
-      }
       try {
         const destPath = joinPath(destTab.path, s.name);
-        if (!s.isDir && remoteProvider !== "sftp") {
+        if (remoteProvider === "sftp") {
+          const tid = crypto.randomUUID();
+          await trackTransfer(tid, s.name, "up", s.path, destPath, refresh, s.isDir, remoteProvider);
+          try {
+            await invoke(s.isDir ? "sftp_upload_dir" : "sftp_upload", {
+              sftpId: destTab.sftpId, transferId: tid,
+              ...(s.isDir ? { localDir: s.path, remoteBase: destTab.path }
+                : { localPath: s.path, remotePath: destPath }),
+              preserveMtime: sftpSettings.preserveMtime,
+            });
+          } catch (error) { await emit(revt(remoteProvider, "error", tid), String(error)); }
+          continue;
+        }
+        if (s.isDir && usesPluginDirectoryTransfer(remoteProvider)) {
+          const tid = crypto.randomUUID();
+          await trackTransfer(tid, s.name, "up", s.path, destPath, refresh, true, remoteProvider);
+          try {
+            await invoke("plugin_transfer_directory", {
+              sftpId: destTab.sftpId, transferId: tid, localPath: s.path, remotePath: destPath, upload: true,
+            });
+          } catch (error) { await emit(revt(remoteProvider, "error", tid), String(error)); }
+          continue;
+        }
+        if (!s.isDir) {
           const tid = crypto.randomUUID();
           await trackTransfer(tid, s.name, "up", s.path, destPath, refresh, false, remoteProvider);
           invoke(rcmd(remoteProvider, "upload"), {
@@ -2635,7 +2701,8 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
                     }
                   }
 
-                  const renderSubBadge = (st: "pending" | "running" | "done", paused?: boolean) => {
+                  const renderSubBadge = (st: SubFile["status"], paused?: boolean) => {
+                    if (st === "error") return <span className="sftp-xfer-badge badge-err">{i18nT("sftp.xfer.error")}</span>;
                     if (st === "pending") return <span className="sftp-xfer-badge badge-wait">{i18nT("sftp.xfer.pending")}</span>;
                     if (st === "running" && paused) return <span className="sftp-xfer-badge badge-pause">{i18nT("sftp.xfer.paused")}</span>;
                     if (st === "running") return <span className="sftp-xfer-badge badge-run">{i18nT("sftp.xfer.running")}</span>;
@@ -2695,7 +2762,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
                       const folderSpeed  = files.reduce((s, f) => s + f.speed, 0);
                       const allDone      = files.every(f => f.status === "done");
                       const anyRunning   = files.some(f => f.status === "running");
-                      const folderStatus = allDone ? "done" : anyRunning ? "running" : "pending";
+                      const folderStatus = files.some(f => f.status === "error") ? "error" : allDone ? "done" : anyRunning ? "running" : "pending";
                       const folderPct    = folderTotal > 0 ? Math.min(100, Math.round(folderXfer / folderTotal * 100)) : 0;
                       const folderSize   = allDone ? fmtSize(folderTotal)
                         : folderTotal > 0 ? `${fmtSize(folderXfer)} / ${fmtSize(folderTotal)}` : "—";
@@ -2892,7 +2959,8 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
             }}>{i18nT("sftp.menu.openInExplorer")}</div>
           )}
           {(xferCtxMenu.transfer.status === "running" || xferCtxMenu.transfer.status === "pending") &&
-           providerCaps(xferCtxMenu.transfer.provider).pause && (
+           (providerCaps(xferCtxMenu.transfer.provider).pause ||
+             (xferCtxMenu.transfer.isDir && usesPluginDirectoryTransfer(xferCtxMenu.transfer.provider))) && (
             <div className="ctx-item" onClick={() => {
               const t = xferCtxMenu.transfer;
               setXferCtxMenu(null);
@@ -2903,7 +2971,14 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
                 setTransfers(prev => prev.map(x => x.id === t.id ? { ...x, paused: true } : x));
                 invoke("sftp_pause_transfer", { tid: t.id }).catch(e => toast(i18nT("sftp.error.pause", { error: String(e) })));
               }
-            }}>{xferCtxMenu.transfer.paused ? i18nT("sftp.menu.resume") : i18nT("sftp.menu.pause")}</div>
+            }}>{xferCtxMenu.transfer.paused ? i18nT("sftp.menu.resume") : i18nT(usesPluginDirectoryTransfer(xferCtxMenu.transfer.provider) ? "sftp.menu.pauseAfterFile" : "sftp.menu.pause")}</div>
+          )}
+          {xferCtxMenu.transfer.status === "error" && xferCtxMenu.transfer.retry && (
+            <div className="ctx-item" onClick={() => {
+              const retry = xferCtxMenu.transfer.retry;
+              setXferCtxMenu(null);
+              void retry?.();
+            }}>{i18nT("sftp.menu.retryDownload")}</div>
           )}
           <div className="ctx-divider"/>
           <div className="ctx-item" onClick={() => {

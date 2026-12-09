@@ -19,8 +19,8 @@ use std::sync::Mutex;
 
 use netape_domain::host::{AuthenticationType, HostManager};
 use netape_domain::keymgr::KeyManager;
-use netape_protocol::ssh::{self, SshSession};
 use netape_protocol::ssh::config::{AuthMethod, SshConfig, TunnelingKind, TunnelingRule};
+use netape_protocol::ssh::{self, SshSession};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
@@ -81,19 +81,34 @@ pub struct FtpOpenResult {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 fn basename(path: &str) -> String {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path).to_string()
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .to_string()
 }
 
 fn join_path(dir: &str, name: &str) -> String {
-    if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
+    if dir.ends_with('/') {
+        format!("{dir}{name}")
+    } else {
+        format!("{dir}/{name}")
+    }
 }
 
 fn to_file_entry(e: &Value, dir: &str) -> FileEntry {
-    let name = e.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+    let name = e
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let is_dir = e.get("isDir").and_then(Value::as_bool).unwrap_or(false);
     let path = join_path(dir, &name);
     FileEntry {
-        name, path, is_dir, is_file: !is_dir,
+        name,
+        path,
+        is_dir,
+        is_file: !is_dir,
         is_symlink: e.get("isSymlink").and_then(Value::as_bool).unwrap_or(false),
         size: e.get("size").and_then(Value::as_u64).unwrap_or(0),
         modified: e.get("modified").and_then(Value::as_u64).unwrap_or(0),
@@ -116,11 +131,14 @@ async fn open_ftp_via_tunnel(
     ftp_host: &str,
     ftp_port: u16,
     app_state: &AppState,
+    app: &AppHandle,
+    kbi_state: &crate::ssh_auth::KbiState,
 ) -> Result<(SshSession, u16), String> {
     let host_mgr = HostManager::new(&app_state.store, &app_state.owner);
-    let key_mgr  = KeyManager::new(&app_state.store, &app_state.owner);
+    let key_mgr = KeyManager::new(&app_state.store, &app_state.owner);
 
-    let host = host_mgr.get(tunnel_host_id)
+    let host = host_mgr
+        .get(tunnel_host_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("SSH tunnel host not found: {tunnel_host_id}"))?;
 
@@ -131,9 +149,13 @@ async fn open_ftp_via_tunnel(
         };
     }
 
-    let session = ssh::connect_with(&config, None)
-        .await
-        .map_err(|e| format!("SSH tunnel connection failed: {e}"))?;
+    let session = ssh::connect_with(
+        &config,
+        Some(kbi_state.make_responder(app.clone())),
+        Some(kbi_state.host_key_responder(app.clone())),
+    )
+    .await
+    .map_err(|e| format!("SSH tunnel connection failed: {e}"))?;
 
     let proxy_port = spawn_ftp_proxy(session.clone(), ftp_host.to_string(), ftp_port).await?;
     Ok((session, proxy_port))
@@ -145,17 +167,23 @@ async fn spawn_ftp_proxy(
     ftp_host: String,
     ftp_port: u16,
 ) -> Result<u16, String> {
-    let listener = TcpListener::bind("127.0.0.1:0").await
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
         .map_err(|e| format!("FTP proxy bind: {e}"))?;
     let proxy_port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
     tokio::spawn(async move {
         // Accept exactly one connection: the sidecar's FTP control connection.
-        let Ok((client, _)) = listener.accept().await else { return };
+        let Ok((client, _)) = listener.accept().await else {
+            return;
+        };
 
         let server = match session.open_direct_tcpip(&ftp_host, ftp_port).await {
             Ok(s) => s,
-            Err(e) => { tracing::warn!("FTP proxy: control channel failed: {e}"); return; }
+            Err(e) => {
+                tracing::warn!("FTP proxy: control channel failed: {e}");
+                return;
+            }
         };
         run_ftp_proxy(client, server, session).await;
     });
@@ -184,9 +212,11 @@ where
             let line = format!("{line}\r\n");
             let out = match intercept_pasv(&line, &session).await {
                 Some(rewritten) => rewritten,
-                None            => line,
+                None => line,
             };
-            if client_w.write_all(out.as_bytes()).await.is_err() { break; }
+            if client_w.write_all(out.as_bytes()).await.is_err() {
+                break;
+            }
         }
     });
 
@@ -196,16 +226,20 @@ where
 /// If `line` is a PASV response, set up an SSH local forward for the data
 /// address and return the rewritten response pointing to 127.0.0.1.
 async fn intercept_pasv(line: &str, session: &SshSession) -> Option<String> {
-    if !line.starts_with("227 ") { return None; }
+    if !line.starts_with("227 ") {
+        return None;
+    }
 
     // Parse "227 Entering Passive Mode (h1,h2,h3,h4,p1,p2)"
     let start = line.find('(')?;
-    let end   = line.find(')')?;
-    let nums: Vec<u16> = line[start+1..end]
+    let end = line.find(')')?;
+    let nums: Vec<u16> = line[start + 1..end]
         .split(',')
         .filter_map(|s| s.trim().parse().ok())
         .collect();
-    if nums.len() != 6 { return None; }
+    if nums.len() != 6 {
+        return None;
+    }
     let data_host = format!("{}.{}.{}.{}", nums[0], nums[1], nums[2], nums[3]);
     let data_port = (nums[4] << 8) | nums[5];
 
@@ -222,7 +256,9 @@ async fn intercept_pasv(line: &str, session: &SshSession) -> Option<String> {
 
     let p1 = local_port >> 8;
     let p2 = local_port & 0xFF;
-    Some(format!("227 Entering Passive Mode (127,0,0,1,{p1},{p2})\r\n"))
+    Some(format!(
+        "227 Entering Passive Mode (127,0,0,1,{p1},{p2})\r\n"
+    ))
 }
 
 // ── Commands ─────────────────────────────────────────────────────────────────
@@ -234,6 +270,7 @@ pub async fn ftp_open_host(
     runtime: State<'_, PluginRuntime>,
     tunnels: State<'_, FtpTunnelState>,
     app_state: State<'_, AppState>,
+    kbi_state: State<'_, crate::ssh_auth::KbiState>,
     params: FtpOpenParams,
 ) -> Result<FtpOpenResult, String> {
     let session_id = Uuid::new_v4().to_string();
@@ -241,8 +278,15 @@ pub async fn ftp_open_host(
     // ── SSH tunnel + FTP PASV proxy (optional) ───────────────────────────────
     let (connect_host, connect_port) = if let Some(ids) = &params.jump_host_ids {
         if let Some(tunnel_id) = ids.first().filter(|s| !s.is_empty()) {
-            let (ssh_session, proxy_port) =
-                open_ftp_via_tunnel(tunnel_id, &params.host, params.port, &app_state).await?;
+            let (ssh_session, proxy_port) = open_ftp_via_tunnel(
+                tunnel_id,
+                &params.host,
+                params.port,
+                &app_state,
+                &app,
+                &kbi_state,
+            )
+            .await?;
             tunnels.insert(session_id.clone(), ssh_session);
             ("127.0.0.1".to_string(), proxy_port)
         } else {
@@ -253,20 +297,27 @@ pub async fn ftp_open_host(
     };
 
     // ── Launch FTP sidecar ───────────────────────────────────────────────────
-    let session = match mgr.spawn_transfer("FTP", app.clone(), "ftp://".to_string(), session_id.clone()) {
-        Ok(session) => session,
-        Err(error) => { tunnels.remove(&session_id); return Err(error); }
-    };
+    let session =
+        match mgr.spawn_transfer("FTP", app.clone(), "ftp://".to_string(), session_id.clone()) {
+            Ok(session) => session,
+            Err(error) => {
+                tunnels.remove(&session_id);
+                return Err(error);
+            }
+        };
 
     let res = match session
-        .call("connect", json!({
-            "host":     connect_host,
-            "port":     connect_port,
-            "username": params.username,
-            "password": params.password,
-            "passive":  params.passive.unwrap_or(true),
-            "encoding": params.encoding,
-        }))
+        .call(
+            "connect",
+            json!({
+                "host":     connect_host,
+                "port":     connect_port,
+                "username": params.username,
+                "password": params.password,
+                "passive":  params.passive.unwrap_or(true),
+                "encoding": params.encoding,
+            }),
+        )
         .await
     {
         Ok(v) => v,
@@ -277,12 +328,21 @@ pub async fn ftp_open_host(
         }
     };
 
-    let mut home = res.get("cwd").and_then(Value::as_str).unwrap_or("/").to_string();
+    let mut home = res
+        .get("cwd")
+        .and_then(Value::as_str)
+        .unwrap_or("/")
+        .to_string();
     if let Some(d) = params.default_dir {
-        if !d.is_empty() { home = d; }
+        if !d.is_empty() {
+            home = d;
+        }
     }
     runtime.insert(session_id.clone(), session);
-    Ok(FtpOpenResult { sftp_id: session_id, home_dir: home })
+    Ok(FtpOpenResult {
+        sftp_id: session_id,
+        home_dir: home,
+    })
 }
 
 #[tauri::command]
@@ -293,7 +353,11 @@ pub async fn ftp_list_dir(
 ) -> Result<Vec<FileEntry>, String> {
     let session = runtime.get(&sftp_id).ok_or("ftp session not found")?;
     let res = session.call("list", json!({ "path": path })).await?;
-    let entries = res.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+    let entries = res
+        .get("entries")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     Ok(entries.iter().map(|e| to_file_entry(e, &path)).collect())
 }
 
@@ -307,11 +371,19 @@ pub async fn ftp_stat(
     let res = session.call("stat", json!({ "path": path })).await?;
     let is_dir = res.get("isDir").and_then(Value::as_bool).unwrap_or(false);
     Ok(FileEntry {
-        name: res.get("name").and_then(Value::as_str).map(String::from).unwrap_or_else(|| basename(&path)),
-        path: path.clone(), is_dir, is_file: !is_dir, is_symlink: false,
+        name: res
+            .get("name")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_else(|| basename(&path)),
+        path: path.clone(),
+        is_dir,
+        is_file: !is_dir,
+        is_symlink: false,
         size: res.get("size").and_then(Value::as_u64).unwrap_or(0),
         modified: res.get("modified").and_then(Value::as_u64).unwrap_or(0),
-        permissions: String::new(), owner: String::new(),
+        permissions: String::new(),
+        owner: String::new(),
     })
 }
 
@@ -322,7 +394,10 @@ pub async fn ftp_mkdir(
     path: String,
 ) -> Result<(), String> {
     let session = runtime.get(&sftp_id).ok_or("ftp session not found")?;
-    session.call("mkdir", json!({ "path": path })).await.map(|_| ())
+    session
+        .call("mkdir", json!({ "path": path }))
+        .await
+        .map(|_| ())
 }
 
 #[tauri::command]
@@ -333,7 +408,10 @@ pub async fn ftp_rename(
     dst: String,
 ) -> Result<(), String> {
     let session = runtime.get(&sftp_id).ok_or("ftp session not found")?;
-    session.call("rename", json!({ "from": src, "to": dst })).await.map(|_| ())
+    session
+        .call("rename", json!({ "from": src, "to": dst }))
+        .await
+        .map(|_| ())
 }
 
 #[tauri::command]
@@ -344,7 +422,10 @@ pub async fn ftp_remove(
     is_dir: bool,
 ) -> Result<(), String> {
     let session = runtime.get(&sftp_id).ok_or("ftp session not found")?;
-    session.call("remove", json!({ "path": path, "isDir": is_dir })).await.map(|_| ())
+    session
+        .call("remove", json!({ "path": path, "isDir": is_dir }))
+        .await
+        .map(|_| ())
 }
 
 #[tauri::command]
@@ -372,9 +453,15 @@ pub async fn ftp_download(
 ) -> Result<String, String> {
     let session = runtime.get(&sftp_id).ok_or("ftp session not found")?;
     let tid = transfer_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-    spawn_transfer(app, session, "download", tid.clone(), json!({
-        "remotePath": remote_path, "localPath": local_path, "transferId": tid,
-    }));
+    spawn_transfer(
+        app,
+        session,
+        "download",
+        tid.clone(),
+        json!({
+            "remotePath": remote_path, "localPath": local_path, "transferId": tid,
+        }),
+    );
     Ok(tid)
 }
 
@@ -389,9 +476,15 @@ pub async fn ftp_upload(
 ) -> Result<String, String> {
     let session = runtime.get(&sftp_id).ok_or("ftp session not found")?;
     let tid = transfer_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-    spawn_transfer(app, session, "upload", tid.clone(), json!({
-        "localPath": local_path, "remotePath": remote_path, "transferId": tid,
-    }));
+    spawn_transfer(
+        app,
+        session,
+        "upload",
+        tid.clone(),
+        json!({
+            "localPath": local_path, "remotePath": remote_path, "transferId": tid,
+        }),
+    );
     Ok(tid)
 }
 
@@ -404,8 +497,12 @@ fn spawn_transfer(
 ) {
     tokio::spawn(async move {
         match session.call(method, params).await {
-            Ok(v)  => { let _ = app.emit(&format!("ftp://done/{tid}"),  v); }
-            Err(e) => { let _ = app.emit(&format!("ftp://error/{tid}"), e); }
+            Ok(v) => {
+                let _ = app.emit(&format!("ftp://done/{tid}"), v);
+            }
+            Err(e) => {
+                let _ = app.emit(&format!("ftp://error/{tid}"), e);
+            }
         }
     });
 }

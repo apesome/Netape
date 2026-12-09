@@ -133,12 +133,12 @@ function MemPop({ s }: { s: ServerStats }) {
   );
 }
 
-function DiskPop({ disks }: { disks: DiskStat[] }) {
+function DiskPop({ disks, unavailable }: { disks: DiskStat[]; unavailable: boolean }) {
   return (
     <div className="sbp">
       <div className="sbp-title">{i18nT("stats.disk.title")}</div>
       {disks.length === 0
-        ? <div className="sbp-empty">{i18nT("stats.disk.empty")}</div>
+        ? <div className="sbp-empty">{i18nT(unavailable ? "stats.disk.unavailable" : "stats.disk.empty")}</div>
         : disks.map((d) => (
           <div key={d.mount} className="sbp-disk">
             <span className="sbp-lbl sbp-mount">{d.mount}</span>
@@ -510,7 +510,7 @@ export default function ServerStatsBar({
         <div className="sbp-fixed" style={{ left: popPos.left, top: popPos.top }}>
           {openPop === "cpu"     && stats && <CpuPop s={stats} />}
           {openPop === "mem"     && stats && <MemPop s={stats} />}
-          {openPop === "disk"    && stats && <DiskPop disks={stats.disks} />}
+          {openPop === "disk"    && stats && <DiskPop disks={stats.disks} unavailable={stats.diskUnavailable} />}
           {openPop === "net"     && stats && <NetPop ifaces={stats.netIfaces} latency={stats.latency} />}
           {openPop === "sysinfo" && sysInfo && <SysInfoPop info={sysInfo} />}
         </div>,

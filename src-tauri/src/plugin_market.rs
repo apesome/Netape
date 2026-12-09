@@ -125,7 +125,10 @@ pub async fn plugins_marketplace(
         &cache_dir.join("plugin-market-v4-cache.json"),
         &[
             (SERIAL_INDEX, &cache_dir.join("plugin-market-v3-cache.json")),
-            (PREVIOUS_INDEX, &cache_dir.join("plugin-market-v2-cache.json")),
+            (
+                PREVIOUS_INDEX,
+                &cache_dir.join("plugin-market-v2-cache.json"),
+            ),
             (LEGACY_INDEX, &cache_dir.join("plugin-market-cache.json")),
         ],
     )

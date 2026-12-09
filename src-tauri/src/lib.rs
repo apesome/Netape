@@ -1,44 +1,54 @@
+mod ai;
+mod ai_catalog;
+mod ai_usage;
 mod app_state;
 mod app_update;
-mod ai;
-mod ai_usage;
-mod ai_catalog;
-mod window_cmd;
-#[cfg(windows)]
-mod window_state;
 mod encoding;
 mod file_icon;
 mod fonts_cmd;
-mod shells_cmd;
 mod ftp;
-mod smb;
-mod s3;
-mod webdav;
 mod highlight_cmd;
 mod hosts;
 mod keymgr_cmd;
+mod note_cmd;
 mod plugin;
 mod plugin_market;
+mod plugin_transfer;
+mod s3;
+mod serial;
 mod settings_cmd;
 mod sftp;
-mod note_cmd;
+mod shells_cmd;
+mod smb;
 mod ssh_auth;
 mod ssh_terminal;
-mod serial;
 mod telnet;
 mod terminal;
+mod webdav;
+mod window_cmd;
+#[cfg(windows)]
+mod window_state;
 
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
 use tauri::menu::{Menu, MenuBuilder, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(target_os = "macos")]
 use tauri::TitleBarStyle;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, Runtime, WebviewUrl, WebviewWindowBuilder,
+};
 
 const TRAY_ID: &str = "main-tray";
+#[cfg(target_os = "linux")]
 const TRAY_SHOW_ID: &str = "tray-show";
+#[cfg(target_os = "linux")]
 const TRAY_QUIT_ID: &str = "tray-quit";
+const TRAY_MENU_LABEL: &str = "tray-menu";
+const TRAY_MENU_WIDTH: f64 = 208.0;
+const TRAY_MENU_HEIGHT: f64 = 115.0;
 
+#[cfg(target_os = "linux")]
 fn tray_menu_labels(lang: &str) -> (&'static str, &'static str) {
     match lang {
         "zh_CN" => ("显示 Netape", "退出"),
@@ -48,6 +58,7 @@ fn tray_menu_labels(lang: &str) -> (&'static str, &'static str) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn build_tray_menu<R: Runtime>(app: &AppHandle<R>, lang: &str) -> tauri::Result<Menu<R>> {
     let (show_text, quit_text) = tray_menu_labels(lang);
     let show_item = MenuItem::with_id(app, TRAY_SHOW_ID, show_text, true, None::<&str>)?;
@@ -67,11 +78,101 @@ fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-pub(crate) fn refresh_tray_menu<R: Runtime>(app: &AppHandle<R>, lang: &str) -> tauri::Result<()> {
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let menu = build_tray_menu(app, lang)?;
-        tray.set_menu(Some(menu))?;
+fn show_tray_popup<R: Runtime>(app: &AppHandle<R>, rect: tauri::Rect) {
+    let popup = if let Some(window) = app.get_webview_window(TRAY_MENU_LABEL) {
+        window
+    } else {
+        match WebviewWindowBuilder::new(app, TRAY_MENU_LABEL, WebviewUrl::App("tray.html".into()))
+            .title("Netape")
+            .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            // Windows native shadows add a white frame to undecorated windows.
+            .shadow(!cfg!(windows))
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(true)
+            .visible(false)
+            .build()
+        {
+            Ok(window) => window,
+            Err(error) => {
+                tracing::warn!(%error, "failed to create tray menu window");
+                return;
+            }
+        }
+    };
+    let rect_position = rect.position.to_physical::<f64>(1.0);
+    let rect_size = rect.size.to_physical::<f64>(1.0);
+    let monitors = app.available_monitors().unwrap_or_default();
+    let center_x = rect_position.x + f64::from(rect_size.width) / 2.0;
+    let center_y = rect_position.y + f64::from(rect_size.height) / 2.0;
+    let monitor = monitors.iter().find(|monitor| {
+        let origin = monitor.position();
+        let size = monitor.size();
+        center_x >= f64::from(origin.x)
+            && center_x < f64::from(origin.x + size.width as i32)
+            && center_y >= f64::from(origin.y)
+            && center_y < f64::from(origin.y + size.height as i32)
+    });
+    if let Some(monitor) = monitor {
+        let origin = monitor.position();
+        let size = monitor.size();
+        let scale = monitor.scale_factor();
+        let popup_width = TRAY_MENU_WIDTH * scale;
+        let popup_height = TRAY_MENU_HEIGHT * scale;
+        let x = (center_x - popup_width / 2.0).clamp(
+            f64::from(origin.x),
+            f64::from(origin.x) + f64::from(size.width) - popup_width,
+        );
+        let below = center_y <= f64::from(origin.y) + f64::from(size.height) / 2.0;
+        let y = if below {
+            rect_position.y + f64::from(rect_size.height) + 8.0
+        } else {
+            rect_position.y - popup_height - 8.0
+        }
+        .clamp(
+            f64::from(origin.y),
+            f64::from(origin.y) + f64::from(size.height) - popup_height,
+        );
+        let _ = popup.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
     }
+    let _ = popup.show();
+    let _ = popup.set_focus();
+}
+
+#[tauri::command]
+fn tray_menu_action(action: String, app: AppHandle) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window(TRAY_MENU_LABEL) {
+        let _ = popup.hide();
+    }
+    match action.as_str() {
+        "show" => show_main_window(&app),
+        "settings" => {
+            show_main_window(&app);
+            app.emit_to("main", "tray://open-settings", ())
+                .map_err(|error| error.to_string())?;
+        }
+        "quit" => app.exit(0),
+        "hide" => {}
+        _ => return Err("Unknown tray menu action".into()),
+    }
+    Ok(())
+}
+
+pub(crate) fn refresh_tray_menu<R: Runtime>(app: &AppHandle<R>, lang: &str) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        tray.set_menu(Some(build_tray_menu(app, lang)?))?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    if let Some(popup) = app.get_webview_window(TRAY_MENU_LABEL) {
+        let _ = popup.destroy();
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = lang;
     Ok(())
 }
 
@@ -83,26 +184,38 @@ fn init_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .ok()
         .flatten()
         .unwrap_or_else(|| "zh_CN".to_string());
-    let menu = build_tray_menu(app, &lang)?;
-
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
-        .menu(&menu)
         .tooltip("Netape")
         .show_menu_on_left_click(false)
-        .on_menu_event(move |app, event| {
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button,
+                button_state,
+                rect,
+                ..
+            } = event
+            {
+                if button == MouseButton::Left && button_state == MouseButtonState::Up {
+                    show_main_window(tray.app_handle());
+                } else if button == MouseButton::Right && button_state == MouseButtonState::Up {
+                    show_tray_popup(tray.app_handle(), rect);
+                }
+            }
+        });
+
+    #[cfg(target_os = "linux")]
+    {
+        let menu = build_tray_menu(app, &lang)?;
+        tray = tray.menu(&menu).on_menu_event(move |app, event| {
             if event.id.as_ref() == TRAY_SHOW_ID {
                 show_main_window(app);
             } else if event.id.as_ref() == TRAY_QUIT_ID {
                 app.exit(0);
             }
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button, button_state, .. } = event {
-                if button == MouseButton::Left && button_state == MouseButtonState::Up {
-                    show_main_window(tray.app_handle());
-                }
-            }
         });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = lang;
 
     if let Some(icon) = app.default_window_icon().cloned() {
         tray = tray.icon(icon);
@@ -131,10 +244,14 @@ fn app_update_supported() -> bool {
     }
     if cfg!(target_os = "macos") {
         return std::env::current_exe().is_ok_and(|path| {
-            path.ancestors().any(|part| part.extension().is_some_and(|ext| ext == "app"))
+            path.ancestors()
+                .any(|part| part.extension().is_some_and(|ext| ext == "app"))
         });
     }
-    matches!(bundle_type(), Some(BundleType::Nsis | BundleType::Msi | BundleType::AppImage))
+    matches!(
+        bundle_type(),
+        Some(BundleType::Nsis | BundleType::Msi | BundleType::AppImage)
+    )
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -144,7 +261,7 @@ pub fn run() {
         // Other platforms retain the existing plugin restore flow.
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(if cfg!(windows) { &["main"] } else { &[] })
+                .with_denylist(if cfg!(windows) { &["main", TRAY_MENU_LABEL] } else { &[TRAY_MENU_LABEL] })
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::POSITION,
@@ -203,6 +320,17 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == TRAY_MENU_LABEL {
+                match event {
+                    tauri::WindowEvent::Focused(false) => { let _ = window.hide(); }
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    _ => {}
+                }
+                return;
+            }
             #[cfg(windows)]
             if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Focused(false)) {
                 if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
@@ -214,6 +342,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_update_supported,
+            tray_menu_action,
             app_update::app_update_check,
             ai::ai_config_get,
             ai_usage::ai_usage_get,
@@ -242,6 +371,7 @@ pub fn run() {
             ssh_terminal::ssh_close,
             ssh_terminal::ssh_get_cwd,
             ssh_terminal::ssh_server_stats,
+            ssh_terminal::ssh_disk_stats,
             ssh_terminal::ssh_ping,
             ssh_terminal::ssh_process_list,
             ssh_terminal::ssh_process_signal,
@@ -252,6 +382,7 @@ pub fn run() {
             ssh_terminal::ssh_docker_image_action,
             ssh_terminal::ssh_sysinfo,
             ssh_auth::ssh_kbi_respond,
+            ssh_auth::ssh_host_key_respond,
             // Telnet
             telnet::telnet_connect,
             telnet::telnet_write,
@@ -264,6 +395,11 @@ pub fn run() {
             serial::serial_close,
             // Hosts
             hosts::host_list,
+            hosts::host_export_backup,
+            hosts::host_write_import_template,
+            hosts::host_export_csv,
+            hosts::host_preview_import,
+            hosts::host_import_backup,
             hosts::host_save,
             hosts::host_reorder,
             hosts::host_move,
@@ -316,6 +452,7 @@ pub fn run() {
             sftp::sftp_resolve_conflict,
             sftp::sftp_pause_transfer,
             sftp::sftp_resume_transfer,
+            plugin_transfer::plugin_transfer_directory,
             // File icon (shell icon extraction)
             file_icon::get_file_icon,
             // Plugins

@@ -79,16 +79,47 @@ jobs:
           NETAPE_TARGET: ${{ matrix.target }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           : "${TAURI_SIGNING_PRIVATE_KEY:?Configure TAURI_SIGNING_PRIVATE_KEY before building signed installers}"
+          notarize=false
+          if [[ -n "${APPLE_CERTIFICATE}${APPLE_CERTIFICATE_PASSWORD}${APPLE_SIGNING_IDENTITY}${APPLE_ID}${APPLE_PASSWORD}${APPLE_TEAM_ID}" ]]; then
+            : "${APPLE_CERTIFICATE:?Configure APPLE_CERTIFICATE}"
+            : "${APPLE_CERTIFICATE_PASSWORD:?Configure APPLE_CERTIFICATE_PASSWORD}"
+            : "${APPLE_SIGNING_IDENTITY:?Configure APPLE_SIGNING_IDENTITY}"
+            : "${APPLE_ID:?Configure APPLE_ID}"
+            : "${APPLE_PASSWORD:?Configure APPLE_PASSWORD}"
+            : "${APPLE_TEAM_ID:?Configure APPLE_TEAM_ID}"
+            [[ "$APPLE_SIGNING_IDENTITY" == "Developer ID Application:"* ]] || {
+              echo 'APPLE_SIGNING_IDENTITY must name a Developer ID Application certificate'
+              exit 1
+            }
+            notarize=true
+          else
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          fi
           npm run tauri -- build --config src-tauri/tauri.release.conf.json --target "$NETAPE_TARGET" --bundles app
           bundle="target/$NETAPE_TARGET/release/bundle"
+          if [[ "$notarize" == true ]]; then
+            codesign --verify --deep --strict "$bundle/macos/Netape.app"
+            xcrun stapler validate "$bundle/macos/Netape.app"
+          fi
           staging="$(mktemp -d "$RUNNER_TEMP/netape-dmg.XXXXXX")"
           ditto "$bundle/macos/Netape.app" "$staging/Netape.app"
           ln -s /Applications "$staging/Applications"
           mkdir -p "$bundle/dmg"
           image="$bundle/dmg/Netape.dmg"
           hdiutil create -ov -volname Netape -srcfolder "$staging" -format UDZO "$image"
+          if [[ "$notarize" == true ]]; then
+            xcrun notarytool submit "$image" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            xcrun stapler staple "$image"
+            xcrun stapler validate "$image"
+          fi
           hdiutil verify "$image"
       - name: Package plugins
         run: |

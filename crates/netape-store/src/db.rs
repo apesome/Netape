@@ -156,6 +156,27 @@ impl Store {
         self.save(&row)
     }
 
+    pub fn insert_objects<T: Serialize>(
+        &self,
+        objects: &[(String, T)],
+        owner: &AccountOwner,
+        data_type: DataType,
+    ) -> StoreResult<()> {
+        let mut conn = self.inner.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT INTO data (id, owner_id, owner_type, data_type, data, version, synced, deleted)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, 0)"
+            )?;
+            for (id, value) in objects {
+                insert.execute(params![id, owner.id, owner.owner_type.to_string(), data_type.to_string(), serde_json::to_string(value)?])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Update only sort fields in one transaction, preserving all other object data.
     pub fn reorder_objects(&self, ids: &[String], owner: &AccountOwner, data_type: DataType) -> StoreResult<()> {
         self.reorder_and_move_objects(ids, None, owner, data_type)

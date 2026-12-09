@@ -22,7 +22,7 @@ pub fn system_fonts() -> Vec<String> {
 fn fonts_windows() -> Vec<String> {
     use std::mem;
     use winapi::shared::minwindef::{DWORD, LPARAM};
-    use winapi::um::wingdi::{EnumFontFamiliesExW, LOGFONTW, TEXTMETRICW, DEFAULT_CHARSET};
+    use winapi::um::wingdi::{EnumFontFamiliesExW, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW};
     use winapi::um::winuser::{GetDC, ReleaseDC};
 
     unsafe extern "system" fn callback(

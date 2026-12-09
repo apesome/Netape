@@ -70,7 +70,10 @@ pub fn terminal_create(
     let env_pairs = parse_env(env.as_deref());
     let charset = charset_for(encoding.as_deref());
 
-    let is_wsl = protocol.as_deref().map(|p| p.eq_ignore_ascii_case("WSL")).unwrap_or(false);
+    let is_wsl = protocol
+        .as_deref()
+        .map(|p| p.eq_ignore_ascii_case("WSL"))
+        .unwrap_or(false);
     let mut session = if let Some((cmd, args)) = local_shell
         .as_deref()
         .filter(|s| !s.is_empty())
@@ -94,11 +97,13 @@ pub fn terminal_create(
         .take_reader()
         .ok_or_else(|| "pty reader already taken".to_string())?;
 
-    state
-        .sessions
-        .lock()
-        .unwrap()
-        .insert(session_id.clone(), LocalSession { pty: session, encoding: charset });
+    state.sessions.lock().unwrap().insert(
+        session_id.clone(),
+        LocalSession {
+            pty: session,
+            encoding: charset,
+        },
+    );
 
     // Run the configured startup command, if any, by feeding it to the shell
     // (encoded in the shell's charset).
@@ -109,7 +114,7 @@ pub fn terminal_create(
         }
     }
 
-    let out_event  = format!("terminal://output/{session_id}");
+    let out_event = format!("terminal://output/{session_id}");
     let exit_event = format!("terminal://exit/{session_id}");
 
     std::thread::spawn(move || {
@@ -200,10 +205,7 @@ pub fn terminal_resize(
 
 /// Terminate and remove the session.
 #[tauri::command]
-pub fn terminal_close(
-    state: State<'_, TerminalState>,
-    session_id: String,
-) -> Result<(), String> {
+pub fn terminal_close(state: State<'_, TerminalState>, session_id: String) -> Result<(), String> {
     if let Some(mut session) = state.sessions.lock().unwrap().remove(&session_id) {
         let _ = session.pty.kill();
     }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 // ── Raw data from Rust (cumulative counters) ──────────────────────────────────
@@ -17,7 +17,6 @@ interface RawServerStats {
   memCached:  number;
   swapTotal:  number;
   swapFree:   number;
-  disks:      DiskStat[];
   netIfaces:  RawNetIface[];
   topProcs:   ProcessInfo[];
   ts:         number;
@@ -37,6 +36,7 @@ export interface ServerStats {
   swapTotal:  number;
   swapUsed:   number;
   disks:      DiskStat[];
+  diskUnavailable: boolean;
   netRx:      number;
   netTx:      number;
   netIfaces:  NetIfaceStat[];
@@ -49,7 +49,7 @@ function computeStats(
   cur:     RawServerStats,
   prev:    RawServerStats | null,
   latency: number,
-): ServerStats {
+): Omit<ServerStats, "disks" | "diskUnavailable"> {
   let cpu = cur.cpuPct;
   let cpuPerCore: number[] = [];
 
@@ -85,7 +85,7 @@ function computeStats(
     memTotal: cur.memTotal, memUsed, memFree: cur.memFree,
     memBuffers: cur.memBuffers, memCached: cur.memCached,
     swapTotal: cur.swapTotal, swapUsed: Math.max(0, cur.swapTotal - cur.swapFree),
-    disks: cur.disks, netRx, netTx, netIfaces,
+    netRx, netTx, netIfaces,
     topProcs: cur.topProcs ?? [],
     latency,
   };
@@ -96,49 +96,67 @@ export function useServerStats(
   enabled  = true,
   intervalMs = 5000,
 ): ServerStats | null {
-  const [stats,    setStats]   = useState<ServerStats | null>(null);
-  const prevRef   = useRef<RawServerStats | null>(null);
-  const errorsRef = useRef(0);
-
-  useEffect(() => {
-    prevRef.current   = null;
-    errorsRef.current = 0;
-    setStats(null);
-  }, [sessionId]);
+  const [stats, setStats] = useState<(ReturnType<typeof computeStats> & { sessionId: string }) | null>(null);
+  const [disk, setDisk] = useState<{ sessionId: string; values: DiskStat[]; unavailable: boolean } | null>(null);
 
   useEffect(() => {
     if (!sessionId || !enabled) return;
-    let cancelled = false;
+    let stopped = false;
+    let previous: RawServerStats | null = null;
+    let coreTimer: ReturnType<typeof setTimeout>;
+    let diskTimer: ReturnType<typeof setTimeout>;
+    let pingTimer: ReturnType<typeof setTimeout>;
+    let latency = -1;
 
-    const poll = async () => {
-      if (errorsRef.current >= 3) return;
+    const pollCore = async () => {
       try {
-        const [rawResult, pingResult] = await Promise.allSettled([
-          invoke<RawServerStats>("ssh_server_stats", { sessionId }),
-          (async () => {
-            const t0 = performance.now();
-            await invoke("ssh_ping", { sessionId });
-            return Math.round(performance.now() - t0);
-          })(),
-        ]);
-        if (cancelled) return;
-        if (rawResult.status === "fulfilled") {
-          const latency = pingResult.status === "fulfilled" ? pingResult.value : -1;
-          setStats(computeStats(rawResult.value, prevRef.current, latency));
-          prevRef.current   = rawResult.value;
-          errorsRef.current = 0;
-        } else {
-          errorsRef.current++;
-        }
+        const snapshot = await invoke<RawServerStats>("ssh_server_stats", { sessionId });
+        if (stopped) return;
+        setStats({ ...computeStats(snapshot, previous, latency), sessionId });
+        previous = snapshot;
       } catch {
-        if (!cancelled) errorsRef.current++;
+        // Keep the last snapshot and try again on the same connection.
+      } finally {
+        if (!stopped) coreTimer = setTimeout(pollCore, intervalMs);
+      }
+    };
+    const pollDisks = async () => {
+      try {
+        const values = await invoke<DiskStat[]>("ssh_disk_stats", { sessionId });
+        if (!stopped) setDisk({ sessionId, values, unavailable: false });
+      } catch {
+        if (!stopped) setDisk({ sessionId, values: [], unavailable: true });
+      } finally {
+        if (!stopped) diskTimer = setTimeout(pollDisks, 30000);
+      }
+    };
+    const pollPing = async () => {
+      const started = performance.now();
+      try {
+        await invoke("ssh_ping", { sessionId });
+        latency = Math.round(performance.now() - started);
+      } catch {
+        latency = -1;
+      } finally {
+        if (!stopped) {
+          setStats(current => current?.sessionId === sessionId ? { ...current, latency } : current);
+          pingTimer = setTimeout(pollPing, intervalMs);
+        }
       }
     };
 
-    const init = setTimeout(poll, 1200);
-    const tick = setInterval(poll, intervalMs);
-    return () => { cancelled = true; clearTimeout(init); clearInterval(tick); };
+    coreTimer = setTimeout(pollCore, 1200);
+    diskTimer = setTimeout(pollDisks, 1200);
+    pingTimer = setTimeout(pollPing, 1200);
+    return () => {
+      stopped = true;
+      clearTimeout(coreTimer);
+      clearTimeout(diskTimer);
+      clearTimeout(pingTimer);
+    };
   }, [sessionId, enabled, intervalMs]);
 
-  return stats;
+  if (!stats || stats.sessionId !== sessionId) return null;
+  const currentDisk = disk?.sessionId === sessionId ? disk : null;
+  return { ...stats, disks: currentDisk?.values ?? [], diskUnavailable: currentDisk?.unavailable ?? false };
 }

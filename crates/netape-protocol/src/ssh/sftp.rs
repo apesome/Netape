@@ -27,7 +27,15 @@ pub async fn open(
         .await
         .map_err(ProtocolError::Ssh)?;
 
-    let session = SftpSession::new(channel.into_stream())
+    // Keep a bounded pipeline within a single file. This fills higher-latency
+    // links without opening additional SSH channels or uploading files out of order.
+    // Packet size remains at the library default and honors negotiated server limits.
+    let config = russh_sftp::client::Config {
+        max_concurrent_writes: 32,
+        request_timeout_secs: 60,
+        ..Default::default()
+    };
+    let session = SftpSession::new_with_config(channel.into_stream(), config)
         .await
         .map_err(|e| ProtocolError::Other(e.to_string()))?;
 

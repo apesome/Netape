@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -29,6 +30,8 @@ import NewGroupDialog from "./components/NewGroupDialog";
 import NewTerminalDialog from "./components/NewTerminalDialog";
 import PaneSendBar from "./components/PaneSendBar";
 import KeyboardInteractiveDialog from "./components/KeyboardInteractiveDialog";
+import SshHostKeyDialog from "./components/SshHostKeyDialog";
+import { loadShortcuts, matchesShortcut, type Shortcut } from "./appShortcuts";
 import SettingsDialog, { type SettingsSection } from "./components/SettingsDialog";
 import NoteDialog from "./components/NoteDialog";
 import GlobalTooltip from "./components/Tooltip";
@@ -61,6 +64,7 @@ interface Tab {
   disconnected?: boolean;  // session dropped after a successful connect
   transport?: TerminalTransport; // for "ssh"-kind tabs: which backend transport
   terminalGeneration?: number;
+  restored?: boolean;
   split?: { parentId: string; direction: SplitDirection };
 }
 
@@ -612,6 +616,7 @@ export default function App() {
 
   // Hosts
   const [hosts, setHosts] = useState<Host[]>([]);
+  const workspaceLoaded = useRef(false);
   const [hostsVersion, setHostsVersion] = useState(0);
 
   // Terminal settings (loaded from store)
@@ -688,6 +693,7 @@ export default function App() {
   const [showNewGroupDialog, setShowNewGroupDialog] = useState(false);
   const [newTermOpen, setNewTermOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [shortcutOverrides, setShortcutOverrides] = useState(loadShortcuts);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection>("appearance");
   const [uiTheme, setUiTheme] = useState<"dark" | "light">("dark");
   const noteDrawerTabIds = new Set(Object.keys(rightDrawers).filter(id => rightDrawers[id] === "notes"));
@@ -747,10 +753,54 @@ export default function App() {
     try {
       const list = await invoke<Host[]>("host_list");
       setHosts(list);
+      if (!workspaceLoaded.current) {
+        workspaceLoaded.current = true;
+        try {
+          const saved = JSON.parse(localStorage.getItem("netape.workspace.v1") ?? "null");
+          if (!saved || !Array.isArray(saved.tabs) || tabsRef.current.some(tab => tab.kind === "ssh" || tab.kind === "local")) return;
+          const byId = new Map(list.map(host => [host.id, host]));
+          const restored: Tab[] = [];
+          for (const entry of saved.tabs.slice(0, 100)) {
+            if (!entry || typeof entry.id !== "string" || restored.some(tab => tab.id === entry.id) ||
+                !entry.id.startsWith("tab-") || typeof entry.title !== "string") continue;
+            const host = typeof entry.hostId === "string" ? byId.get(entry.hostId) : undefined;
+            const plan = host ? getProtocol(host.protocol)?.tab : { kind: "local" } as const;
+            if ((entry.hostId && !host) || (plan?.kind !== "local" && plan?.kind !== "ssh")) continue;
+            const parent = entry.split && restored.find(tab => tab.id === entry.split.parentId);
+            if (entry.split && (!canSplitTab(parent) || !["H", "V"].includes(entry.split.direction) ||
+                restored.filter(tab => tab.split?.parentId === entry.split.parentId).length >= MAX_TERMINAL_PANES - 1)) continue;
+            restored.push({
+              id: entry.id, title: entry.title, host, protocol: host?.protocol ?? "Local",
+              kind: plan.kind, transport: plan.kind === "ssh" ? plan.transport : undefined,
+              titleKey: entry.titleKey === "app.tab.localTerminal" ? entry.titleKey : undefined,
+              split: parent ? { parentId: parent.id, direction: entry.split.direction } : undefined,
+              restored: true,
+            });
+          }
+          const sizes = Object.fromEntries(restored.flatMap(tab => {
+            const size = saved.sizes?.[tab.id];
+            return typeof size === "number" && Number.isFinite(size) && size > 0 ? [[tab.id, size]] : [];
+          }));
+          setSplitSizes(sizes);
+          setTabs(previous => [...previous, ...restored]);
+          if (restored.some(tab => tab.id === saved.activeId && !tab.split)) setActiveId(saved.activeId);
+        } catch { /* A missing or invalid snapshot does not prevent startup. */ }
+      }
     } catch { /**/ }
   }, []);
 
   useEffect(() => { reloadHosts(); }, [reloadHosts, hostsVersion]);
+  useEffect(() => {
+    if (!workspaceLoaded.current) return;
+    try {
+      const terminalTabs = tabs.filter(tab => tab.kind === "local" || (tab.kind === "ssh" && tab.host));
+      localStorage.setItem("netape.workspace.v1", JSON.stringify({
+        activeId,
+        sizes: splitSizes,
+        tabs: terminalTabs.map(({ id, title, titleKey, host, split }) => ({ id, title, titleKey, hostId: host?.id, split })),
+      }));
+    } catch { /* Storage may be unavailable. */ }
+  }, [tabs, splitSizes, activeId]);
 
   // ---------------------------------------------------------------------------
   // Load appearance settings on startup
@@ -892,6 +942,15 @@ export default function App() {
   }, []);
 
   useEffect(startBackgroundAppUpdates, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen("tray://open-settings", () => {
+      setSettingsInitialSection("appearance");
+      setShowSettings(true);
+    }).then((stop) => { unlisten = stop; });
+    return () => unlisten?.();
+  }, []);
 
   useEffect(() => {
     // Layout
@@ -1230,13 +1289,14 @@ export default function App() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const target = (document.activeElement as HTMLElement | null) ?? (e.target as HTMLElement | null);
+      if (target?.closest(".dialog-overlay") || e.defaultPrevented) return;
       const isEditable = !!target && (
         target.tagName === "INPUT" ||
         target.tagName === "TEXTAREA" ||
         target.tagName === "SELECT" ||
         target.isContentEditable
       );
-      if (isEditable) {
+      if (isEditable && !(e.altKey && e.shiftKey && target.classList.contains("xterm-helper-textarea"))) {
         if (e.metaKey || e.ctrlKey) {
           void handleEditableShortcut(e, target);
           return;
@@ -1248,9 +1308,9 @@ export default function App() {
         return;
       }
 
-      const ctrl = e.ctrlKey || e.metaKey;
+      const hit = (id: Shortcut) => matchesShortcut(e, id, shortcutOverrides);
       // Ctrl+N: create a new host
-      if (ctrl && !e.shiftKey && e.key.toLowerCase() === "n") {
+      if (hit("newHost")) {
         e.preventDefault();
         const proto = "SSH";
         const defaultPort = getProtocol(proto)?.defaultPort ?? 22;
@@ -1265,7 +1325,7 @@ export default function App() {
         setShowHostDialog(true);
       }
       // Ctrl+W: close the current tab
-      if (ctrl && !e.shiftKey && e.key.toLowerCase() === "w") {
+      if (hit("closeTab")) {
         e.preventDefault();
         if (activeId === WELCOME_ID) return;
         const tab = tabs.find((t) => t.id === activeId);
@@ -1279,11 +1339,11 @@ export default function App() {
         })();
       }
       // Ctrl+Tab / Ctrl+Shift+Tab: switch tabs
-      if (ctrl && e.key === "Tab") {
+      if (hit("nextTab") || hit("prevTab")) {
         e.preventDefault();
         const visibleTabs = tabs.filter(tab => !tab.split);
         const idx = visibleTabs.findIndex((t) => t.id === activeId);
-        if (e.shiftKey) {
+        if (hit("prevTab")) {
           const prev = visibleTabs[(idx - 1 + visibleTabs.length) % visibleTabs.length];
           if (prev) setActiveId(prev.id);
         } else {
@@ -1291,13 +1351,13 @@ export default function App() {
           if (next) setActiveId(next.id);
         }
       }
-      if (ctrl && e.shiftKey && e.key.toLowerCase() === "b") { e.preventDefault(); toggleSidebar(); }
-      if (ctrl && e.shiftKey && e.key.toLowerCase() === "g") { e.preventDefault(); activateSftpTabRef.current(); }
-      if (ctrl && e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); setShowSettings(true); }
-      if (ctrl && e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); toggleNotes(activeId); }
-      if (ctrl && e.key.toLowerCase() === "t") { e.preventDefault(); openLocalTerminal(); }
+      if (hit("toggleSidebar")) { e.preventDefault(); toggleSidebar(); }
+      if (hit("sftp")) { e.preventDefault(); activateSftpTabRef.current(); }
+      if (hit("settings")) { e.preventDefault(); setShowSettings(true); }
+      if (hit("notes")) { e.preventDefault(); toggleNotes(activeId); }
+      if (hit("newLocalTerminal")) { e.preventDefault(); openLocalTerminal(); }
       // Ctrl+R: reconnect the current SSH / Telnet tab
-      if (ctrl && !e.shiftKey && e.key.toLowerCase() === "r") {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r") {
         e.preventDefault();
         reconnectCurrentRef.current();
       }
@@ -1315,13 +1375,22 @@ export default function App() {
       e.stopPropagation();
       if (!e.repeat) splitCurrentRef.current(e.key === "\\" ? "H" : "V");
     };
+    const customTerminalShortcut = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.classList.contains("xterm-helper-textarea") ||
+          !Object.keys(shortcutOverrides).some(id => matchesShortcut(event, id as Shortcut, shortcutOverrides))) return;
+      handler(event);
+      if (event.defaultPrevented) event.stopPropagation();
+    };
+    window.addEventListener("keydown", customTerminalShortcut, true);
     window.addEventListener("keydown", handler);
     window.addEventListener("keydown", splitShortcut, true);
     return () => {
+      window.removeEventListener("keydown", customTerminalShortcut, true);
       window.removeEventListener("keydown", handler);
       window.removeEventListener("keydown", splitShortcut, true);
     };
-  }, [toggleSidebar, toggleFullscreen, tabs, activeId, confirmClose, confirm, toggleNotes]);
+  }, [toggleSidebar, toggleFullscreen, tabs, activeId, confirmClose, confirm, toggleNotes, shortcutOverrides]);
 
   // ---------------------------------------------------------------------------
   // Terminal API registration
@@ -1568,7 +1637,7 @@ export default function App() {
     // Invalidate old terminal callbacks before awaiting the remote close.
     tabsRef.current = tabsRef.current.map(item => item.id === id ? { ...item, sessionId: undefined } : item);
     setTabs(previous => previous.map(item => item.id === id
-      ? { ...item, sessionId: undefined, disconnected: false, sshError: undefined, sshCompleting: false } : item));
+      ? { ...item, restored: false, sessionId: undefined, disconnected: false, sshError: undefined, sshCompleting: false } : item));
     try {
       if (tab.sessionId) await invoke(`${tab.transport ?? "ssh"}_close`, { sessionId: tab.sessionId }).catch(() => {});
       if (!tabsRef.current.some(item => item.id === id)) return;
@@ -1818,7 +1887,7 @@ export default function App() {
           onRegister={(api) => termApis.current.set(tab.id, api)}
           uiTheme={uiTheme}
           env={tab.host?.options?.env}
-          startupCmd={tab.host?.options?.startupCommand}
+          startupCmd={tab.restored ? undefined : tab.host?.options?.startupCommand}
           encoding={tab.host?.options?.encoding}
           protocol={tab.protocol}
           wslDistro={tab.host?.host}
@@ -1910,12 +1979,12 @@ export default function App() {
               <div style={{ position: "absolute", inset: 0 }}>
                 <SshConnectingOverlay
                   host={tab.host!}
-                  error={tab.sshError}
+                  error={tab.sshError ?? (tab.restored ? t("ssh.connecting.restored") : undefined)}
                   completed={tab.sshCompleting}
                   defaultShowLogs={termSettings.startupLogs}
                   onReconnect={() => {
                     setTabs((prev) => prev.map((t) =>
-                      t.id === tab.id ? { ...t, sshError: undefined, sessionId: undefined, sshCompleting: false } : t
+                      t.id === tab.id ? { ...t, restored: false, sshError: undefined, sessionId: undefined, sshCompleting: false } : t
                     ));
                     void connectTerminal(tab.id, tab.host!, tab.transport);
                   }}
@@ -2362,10 +2431,12 @@ export default function App() {
           onClose={() => { setShowSettings(false); setSettingsInitialSection("appearance"); }}
           onApply={handleSettingApply}
           onHighlightsChange={reloadHighlights}
+          onShortcutsChange={setShortcutOverrides}
         />
       )}
       {/* Global SSH keyboard-interactive prompt (self-listening) */}
       <KeyboardInteractiveDialog />
+      <SshHostKeyDialog />
       {/* ── Connection error toast ───────────────────────────── */}
       {connectError && (
         <div

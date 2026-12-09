@@ -14,15 +14,15 @@
 | macOS | Intel x64 / Apple Silicon ARM64 | DMG |
 | Linux | x64 / ARM64 | DEB / AppImage |
 
-在 [最新发行页面](https://github.com/apesome/Netape/releases/latest)选择匹配架构。Linux x64 基于 Ubuntu 22.04，ARM64 基于 Ubuntu 24.04，需要 WebKitGTK 4.1。macOS 安装包暂未配置 Developer ID 签名和公证。下载附带 SHA-256；macOS / Linux 还提供各平台源码提交记录。CI 已检查原生编译和打包，各系统的桌面交互仍需实际使用验证。
+在 [最新发行页面](https://github.com/apesome/Netape/releases/latest)选择匹配架构。Linux x64 基于 Ubuntu 22.04，ARM64 基于 Ubuntu 24.04，需要 WebKitGTK 4.1。macOS 安装包的 Developer ID 签名和公证以发行版本为准。下载附带 SHA-256；macOS / Linux 还提供各平台源码提交记录。CI 已检查原生编译和打包，各系统的桌面交互仍需实际使用验证。
 
 ## 功能概览
 
 | 功能 | 当前支持 |
 | --- | --- |
-| 终端会话 | 本地 Shell、SSH、Telnet、多标签页，以及 Windows 下的 WSL |
+| 终端会话 | 本地 Shell、SSH、Telnet、多标签页，Windows 下的 WSL，以及通过插件连接串口 |
 | 主机管理 | 分组、搜索、树形与网格视图、代理、跳板机、SSH 隧道 |
-| 文件传输 | 内置 SFTP，支持双栏浏览和传输任务，可安装 FTP、SMB 和 S3 插件 |
+| 文件传输 | 内置 SFTP，支持双栏浏览和传输任务，可安装 FTP、SMB、S3 和 WebDAV 插件 |
 | AI 助手 | 接入 OpenAI / Anthropic 兼容服务、选择模型、共享终端选区或输出、会话历史、命令建议 |
 | 常用工具 | 富文本笔记、SSH 密钥管理、关键词高亮、服务器信息查看 |
 | 个性化 | 深浅色主题、多种布局，中文、英文、德文、日文界面选项 |
@@ -93,7 +93,7 @@ WSL 仅适用于 Windows。AI 需要自行配置服务；余额、额度查询�
 
 1. 从[发行页面](https://github.com/apesome/Netape/releases)获取已发布的安装包，或按下方说明从源码构建。
 2. 新建主机，填写地址、端口及认证方式，打开主机进入终端；也可新建本地终端。
-3. 打开「传输」浏览 SSH 主机文件。使用 FTP、SMB 或 S3 前先安装对应协议插件。
+3. 打开「传输」浏览 SSH 主机文件。使用 FTP、SMB、S3 或 WebDAV 前先安装对应协议插件。
 4. 在「设置 → AI 助手」配置服务地址、API Key 和模型，再从终端工具栏打开助手。共享终端内容前请先检查上下文。
 5. 在「设置 → 外观 → 语言」切换应用语言；本文顶部链接用于切换 README 语言。
 
@@ -136,13 +136,13 @@ cargo +stable-x86_64-pc-windows-gnu run
 
 ## 插件扩展
 
-插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力。FTP、SMB、S3 和串口由插件提供。串口连接的配置方式见[串口插件指南](docs/serial-plugin.md)。
+插件由 `plugin.json` 与独立可执行程序组成，通过标准输入输出上的 JSON-RPC 与主程序通信。SFTP 为内置能力。FTP、SMB、S3、[WebDAV](docs/webdav-plugin.md) 和串口由插件提供。串口连接的配置方式见[串口插件指南](docs/serial-plugin.md)。
 
 插件市场已支持**签名 HTTPS 索引**与按平台下载，包含进度、取消、完整性校验和暂存安装。「设置 → 插件」中继续支持从本地目录安装，安装位置为 `~/.netape/plugins/<id>/`。
 
 开发时可通过 `NETAPE_PLUGIN_CATALOG` 指定本地插件目录，每个插件一个子目录。程序还会依次查找可执行文件旁和源码根目录中的 `plugins-dist/`。该目录被 Git 忽略，现有桌面打包配置也不会自动携带其内容。
 
-FTP 支持 Windows x64、macOS Intel / Apple Silicon 和 Linux x64 / ARM64。SMB 1.0.0 增加 macOS 和 Linux 上的 SMB 2/3 支持，需要启用跨平台 SMB 的 Netape 主程序。Netape 1.0.1 起可添加 [S3 连接](docs/s3-plugin.md)。已发布的安装包以[签名索引](https://apesome.github.io/Netape/plugins/v2/index.json)为准。详见[插件发布指南](docs/plugin-distribution.md)和 [GitHub 打包发布指南](docs/github-release.md)。
+FTP 支持 Windows x64、macOS Intel / Apple Silicon 和 Linux x64 / ARM64。SMB 1.0.0 增加 macOS 和 Linux 上的 SMB 2/3 支持，需要启用跨平台 SMB 的 Netape 主程序。Netape 1.0.1 起可添加 [S3 连接](docs/s3-plugin.md)。已发布的安装包以[签名索引](https://apesome.github.io/Netape/plugins/v4/index.json)为准。详见[插件发布指南](docs/plugin-distribution.md)和 [GitHub 打包发布指南](docs/github-release.md)。
 
 ## 项目结构
 

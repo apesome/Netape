@@ -652,6 +652,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
                       { value: "Password", label: t("host.dialog.auth.password") },
                       { value: "PublicKey", label: t("host.dialog.auth.publickey") },
                       { value: "KeyboardInteractive", label: t("host.dialog.auth.keyboard") },
+                      { value: "SshAgent", label: "SSH Agent" },
                     ]}
                   />
                 </>)}

@@ -12,7 +12,7 @@ Netape ist ein Terminal- und SSH-Client von [apesome](https://github.com/apesome
 | macOS | Intel x64 / Apple Silicon ARM64 | DMG |
 | Linux | x64 / ARM64 | DEB / AppImage |
 
-Downloads: [Neueste Veröffentlichung](https://github.com/apesome/Netape/releases/latest). Linux x64 basiert auf Ubuntu 22.04, ARM64 auf Ubuntu 24.04; WebKitGTK 4.1 wird benötigt. macOS-Pakete sind nicht mit Developer ID signiert oder notarisiert. SHA-256-Prüfsummen liegen bei; macOS/Linux bieten zusätzlich den Quellcode-Commit je Plattform. CI prüft native Builds und Pakete, keine interaktiven Desktop-Sitzungen.
+Downloads: [Neueste Veröffentlichung](https://github.com/apesome/Netape/releases/latest). Linux x64 basiert auf Ubuntu 22.04, ARM64 auf Ubuntu 24.04; WebKitGTK 4.1 wird benötigt. Informationen zur Developer-ID-Signatur und Notarisierung stehen in der jeweiligen Veröffentlichung. SHA-256-Prüfsummen liegen bei; macOS/Linux bieten zusätzlich den Quellcode-Commit je Plattform. CI prüft native Builds und Pakete, keine interaktiven Desktop-Sitzungen.
 
 ## Funktionen
 
@@ -118,7 +118,7 @@ Pakete liegen unter `target/release/bundle/`; Rust verwendet je nach Toolchain/T
 
 Der Marktplatz unterstützt einen signierten HTTPS-Katalog, plattformspezifische Downloads, Fortschritt, Abbruch und geprüfte Installation. Lokale Installation bleibt verfügbar. Plugins bestehen aus `plugin.json` und einem separaten Programm mit JSON-RPC.
 
-FTP-Pakete unterstützen Windows x64, macOS Intel/Apple Silicon und Linux x64/ARM64. SMB 1.0.0 ergänzt SMB 2/3 für macOS und Linux und benötigt eine Netape-Version mit plattformübergreifender SMB-Unterstützung. Veröffentlichte Pakete stehen im [signierten Katalog](https://apesome.github.io/Netape/plugins/v1/index.json). Siehe [Plugin-Anleitung](docs/plugin-distribution.md) und [GitHub-Anleitung](docs/github-release.md).
+FTP-Pakete unterstützen Windows x64, macOS Intel/Apple Silicon und Linux x64/ARM64. SMB 1.0.0 ergänzt SMB 2/3 für macOS und Linux und benötigt eine Netape-Version mit plattformübergreifender SMB-Unterstützung. Veröffentlichte Pakete stehen im [signierten Katalog](https://apesome.github.io/Netape/plugins/v4/index.json). Siehe [Plugin-Anleitung](docs/plugin-distribution.md) und [GitHub-Anleitung](docs/github-release.md).
 
 Fehlerberichte bitte mit Betriebssystem, App-Version, Schritten zur Reproduktion und bereinigten Logs in [Issues](https://github.com/apesome/Netape/issues) einreichen. Keine Zugangsdaten oder privaten Schlüssel veröffentlichen.
 

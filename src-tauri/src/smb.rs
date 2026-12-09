@@ -44,15 +44,27 @@ pub struct SmbDiscoverParams {
 }
 
 fn basename(path: &str) -> String {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path).to_string()
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .to_string()
 }
 
 fn join_path(dir: &str, name: &str) -> String {
-    if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
+    if dir.ends_with('/') {
+        format!("{dir}{name}")
+    } else {
+        format!("{dir}/{name}")
+    }
 }
 
 fn to_file_entry(e: &Value, dir: &str) -> FileEntry {
-    let name = e.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+    let name = e
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let is_dir = e.get("isDir").and_then(Value::as_bool).unwrap_or(false);
     let path = join_path(dir, &name);
     FileEntry {
@@ -77,27 +89,40 @@ pub async fn smb_open_host(
 ) -> Result<SmbOpenResult, String> {
     let session_id = Uuid::new_v4().to_string();
     let session = mgr.spawn_transfer("SMB", app, "smb://".to_string(), session_id.clone())?;
-    let res = match session.call("connect", json!({
-        "host": params.host,
-        "share": params.share,
-        "username": params.username,
-        "password": params.password,
-        "domain": params.domain,
-    })).await {
+    let res = match session
+        .call(
+            "connect",
+            json!({
+                "host": params.host,
+                "share": params.share,
+                "username": params.username,
+                "password": params.password,
+                "domain": params.domain,
+            }),
+        )
+        .await
+    {
         Ok(v) => v,
         Err(e) => {
             session.shutdown();
             return Err(e);
         }
     };
-    let mut home = res.get("cwd").and_then(Value::as_str).unwrap_or("/").to_string();
+    let mut home = res
+        .get("cwd")
+        .and_then(Value::as_str)
+        .unwrap_or("/")
+        .to_string();
     if let Some(d) = params.default_dir {
         if !d.is_empty() {
             home = d;
         }
     }
     runtime.insert(session_id.clone(), session);
-    Ok(SmbOpenResult { sftp_id: session_id, home_dir: home })
+    Ok(SmbOpenResult {
+        sftp_id: session_id,
+        home_dir: home,
+    })
 }
 
 #[tauri::command]
@@ -109,12 +134,15 @@ pub async fn smb_list_shares(
     let session_id = Uuid::new_v4().to_string();
     let session = mgr.spawn_transfer("SMB", app, "smb://".to_string(), session_id)?;
     let res = session
-        .call("list_shares", json!({
-            "host": params.host,
-            "username": params.username,
-            "password": params.password,
-            "domain": params.domain,
-        }))
+        .call(
+            "list_shares",
+            json!({
+                "host": params.host,
+                "username": params.username,
+                "password": params.password,
+                "domain": params.domain,
+            }),
+        )
         .await;
     session.shutdown();
 
@@ -137,7 +165,11 @@ pub async fn smb_list_dir(
 ) -> Result<Vec<FileEntry>, String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
     let res = session.call("list", json!({ "path": path })).await?;
-    let entries = res.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+    let entries = res
+        .get("entries")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     Ok(entries.iter().map(|e| to_file_entry(e, &path)).collect())
 }
 
@@ -151,7 +183,11 @@ pub async fn smb_stat(
     let res = session.call("stat", json!({ "path": path })).await?;
     let is_dir = res.get("isDir").and_then(Value::as_bool).unwrap_or(false);
     Ok(FileEntry {
-        name: res.get("name").and_then(Value::as_str).map(String::from).unwrap_or_else(|| basename(&path)),
+        name: res
+            .get("name")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_else(|| basename(&path)),
         path: path.clone(),
         is_dir,
         is_file: !is_dir,
@@ -170,7 +206,10 @@ pub async fn smb_mkdir(
     path: String,
 ) -> Result<(), String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
-    session.call("mkdir", json!({ "path": path })).await.map(|_| ())
+    session
+        .call("mkdir", json!({ "path": path }))
+        .await
+        .map(|_| ())
 }
 
 #[tauri::command]
@@ -181,7 +220,10 @@ pub async fn smb_rename(
     dst: String,
 ) -> Result<(), String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
-    session.call("rename", json!({ "from": src, "to": dst })).await.map(|_| ())
+    session
+        .call("rename", json!({ "from": src, "to": dst }))
+        .await
+        .map(|_| ())
 }
 
 #[tauri::command]
@@ -192,14 +234,14 @@ pub async fn smb_remove(
     is_dir: bool,
 ) -> Result<(), String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
-    session.call("remove", json!({ "path": path, "isDir": is_dir })).await.map(|_| ())
+    session
+        .call("remove", json!({ "path": path, "isDir": is_dir }))
+        .await
+        .map(|_| ())
 }
 
 #[tauri::command]
-pub async fn smb_close(
-    runtime: State<'_, PluginRuntime>,
-    sftp_id: String,
-) -> Result<(), String> {
+pub async fn smb_close(runtime: State<'_, PluginRuntime>, sftp_id: String) -> Result<(), String> {
     if let Some(session) = runtime.remove(&sftp_id) {
         session.shutdown();
     }
@@ -217,11 +259,17 @@ pub async fn smb_download(
 ) -> Result<String, String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
     let tid = transfer_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-    spawn_transfer(app, session, "download", tid.clone(), json!({
-        "remotePath": remote_path,
-        "localPath": local_path,
-        "transferId": tid,
-    }));
+    spawn_transfer(
+        app,
+        session,
+        "download",
+        tid.clone(),
+        json!({
+            "remotePath": remote_path,
+            "localPath": local_path,
+            "transferId": tid,
+        }),
+    );
     Ok(tid)
 }
 
@@ -236,11 +284,17 @@ pub async fn smb_download_dir(
 ) -> Result<String, String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
     let tid = transfer_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-    spawn_transfer(app, session, "download_dir", tid.clone(), json!({
-        "remoteDir": remote_dir,
-        "localBase": local_base,
-        "transferId": tid,
-    }));
+    spawn_transfer(
+        app,
+        session,
+        "download_dir",
+        tid.clone(),
+        json!({
+            "remoteDir": remote_dir,
+            "localBase": local_base,
+            "transferId": tid,
+        }),
+    );
     Ok(tid)
 }
 
@@ -255,11 +309,17 @@ pub async fn smb_upload(
 ) -> Result<String, String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
     let tid = transfer_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-    spawn_transfer(app, session, "upload", tid.clone(), json!({
-        "localPath": local_path,
-        "remotePath": remote_path,
-        "transferId": tid,
-    }));
+    spawn_transfer(
+        app,
+        session,
+        "upload",
+        tid.clone(),
+        json!({
+            "localPath": local_path,
+            "remotePath": remote_path,
+            "transferId": tid,
+        }),
+    );
     Ok(tid)
 }
 
@@ -274,11 +334,17 @@ pub async fn smb_upload_dir(
 ) -> Result<String, String> {
     let session = runtime.get(&sftp_id).ok_or("smb session not found")?;
     let tid = transfer_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-    spawn_transfer(app, session, "upload_dir", tid.clone(), json!({
-        "localDir": local_dir,
-        "remoteBase": remote_base,
-        "transferId": tid,
-    }));
+    spawn_transfer(
+        app,
+        session,
+        "upload_dir",
+        tid.clone(),
+        json!({
+            "localDir": local_dir,
+            "remoteBase": remote_base,
+            "transferId": tid,
+        }),
+    );
     Ok(tid)
 }
 
@@ -291,8 +357,12 @@ fn spawn_transfer(
 ) {
     tokio::spawn(async move {
         match session.call(method, params).await {
-            Ok(v) => { let _ = app.emit(&format!("smb://done/{tid}"), v); }
-            Err(e) => { let _ = app.emit(&format!("smb://error/{tid}"), e); }
+            Ok(v) => {
+                let _ = app.emit(&format!("smb://done/{tid}"), v);
+            }
+            Err(e) => {
+                let _ = app.emit(&format!("smb://error/{tid}"), e);
+            }
         }
     });
 }

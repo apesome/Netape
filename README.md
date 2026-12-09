@@ -14,7 +14,7 @@ Netape is under active development. Windows, macOS, and Linux are target platfor
 | macOS | Intel x64 / Apple Silicon ARM64 | DMG |
 | Linux | x64 / ARM64 | DEB / AppImage |
 
-Download from [the latest release](https://github.com/apesome/Netape/releases/latest); choose the architecture matching your computer. Linux x64 targets Ubuntu 22.04+, ARM64 targets Ubuntu 24.04+; WebKitGTK 4.1 is required. macOS packages are not Developer ID signed or notarized. Each download has a SHA-256 checksum; macOS/Linux packages also include a source commit manifest. Native builds are checked in CI; interactive desktop behavior still needs testing on each system.
+Download from [the latest release](https://github.com/apesome/Netape/releases/latest); choose the architecture matching your computer. Linux x64 targets Ubuntu 22.04+, ARM64 targets Ubuntu 24.04+; WebKitGTK 4.1 is required. Check the release for macOS Developer ID signing and notarization status. Each download has a SHA-256 checksum; macOS/Linux packages also include a source commit manifest. Native builds are checked in CI; interactive desktop behavior still needs testing on each system.
 
 ## Features
 
@@ -22,7 +22,7 @@ Download from [the latest release](https://github.com/apesome/Netape/releases/la
 | --- | --- |
 | Terminals | Local shells, SSH and Telnet sessions in tabs; WSL on Windows |
 | Connections | Host groups, search, tree/grid layouts, proxies, jump hosts and SSH tunnels |
-| File transfer | Built-in SFTP with local and remote panes and a transfer queue. Plugins add FTP, SMB and S3. |
+| File transfer | Built-in SFTP with local and remote panes and a transfer queue. Plugins add FTP, SMB, S3 and WebDAV. |
 | AI assistant | OpenAI- or Anthropic-compatible services, model selection, shared terminal context, conversation history and command suggestions |
 | Everyday tools | Rich-text notes, SSH key management, keyword highlighting and server information |
 | Personalization | Light/dark themes, multiple layouts, Chinese, English, German and Japanese interface options |
@@ -93,7 +93,7 @@ After installing a version with the updater, use **Settings → About** to check
 
 1. Install a package from [Releases](https://github.com/apesome/Netape/releases), when available, or build from source.
 2. Add a host with its address, port and authentication method, then open it to start a session. You can also open a local terminal.
-3. Open **Transfer** to browse an SSH host's files. Install a protocol plugin for FTP, SMB or S3.
+3. Open **Transfer** to browse an SSH host's files. Install a protocol plugin for FTP, SMB, S3 or WebDAV.
 4. In **Settings → AI assistant**, configure an endpoint, API key and model. Open the assistant from the terminal toolbar. Review terminal context before sharing it with a provider.
 5. Switch the interface in **Settings → Appearance → Language**. Use the links above to switch README language.
 
@@ -136,13 +136,13 @@ cargo +stable-x86_64-pc-windows-gnu run
 
 ## Plugins
 
-Plugins are separate executables with a `plugin.json` manifest, communicating over JSON-RPC on standard input/output. SFTP is built in. Plugins provide FTP, SMB, S3 and [serial terminals](docs/serial-plugin.md).
+Plugins are separate executables with a `plugin.json` manifest, communicating over JSON-RPC on standard input/output. SFTP is built in. Plugins provide FTP, SMB, S3, [WebDAV](docs/webdav-plugin.md) and [serial terminals](docs/serial-plugin.md).
 
 The marketplace supports a **signed HTTPS catalog** and target-specific downloads, with progress, cancellation, integrity checks and staged installation. Local-folder installation remains available in **Settings → Plugins**. Plugins are installed under `~/.netape/plugins/<id>/`.
 
 For development, `NETAPE_PLUGIN_CATALOG` points to a local catalog with one subfolder per plugin. The app also looks for `plugins-dist/` beside its executable, then in the source tree. This folder is ignored by Git and is not automatically included in an installer.
 
-FTP packages cover Windows x64, macOS Intel/Apple Silicon and Linux x64/ARM64. SMB 1.0.0 adds SMB 2/3 support on macOS and Linux and requires a Netape build with cross-platform SMB enabled. Netape 1.0.1 adds [S3 connections](docs/s3-plugin.md). Published packages are listed in the [signed catalog](https://apesome.github.io/Netape/plugins/v2/index.json). See the [plugin guide](docs/plugin-distribution.md) and [release guide](docs/github-release.md) for packaging details.
+FTP packages cover Windows x64, macOS Intel/Apple Silicon and Linux x64/ARM64. SMB 1.0.0 adds SMB 2/3 support on macOS and Linux and requires a Netape build with cross-platform SMB enabled. Netape 1.0.1 adds [S3 connections](docs/s3-plugin.md). Published packages are listed in the [signed catalog](https://apesome.github.io/Netape/plugins/v4/index.json). See the [plugin guide](docs/plugin-distribution.md) and [release guide](docs/github-release.md) for packaging details.
 
 ## Project layout
 

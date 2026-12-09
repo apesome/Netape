@@ -93,16 +93,18 @@ pub async fn telnet_connect(
     // Proactively advertise our supported options.
     {
         let mut w = writer.lock().await;
-        w.write_all(&initial_negotiation()).await.map_err(|e| e.to_string())?;
+        w.write_all(&initial_negotiation())
+            .await
+            .map_err(|e| e.to_string())?;
         w.flush().await.map_err(|e| e.to_string())?;
     }
 
     let session_id = Uuid::new_v4().to_string();
-    let out_event  = format!("telnet://output/{session_id}");
+    let out_event = format!("telnet://output/{session_id}");
     let exit_event = format!("telnet://exit/{session_id}");
-    let app_out    = app.clone();
-    let writer_rd  = Arc::clone(&writer);
-    let utf8       = is_utf8(charset);
+    let app_out = app.clone();
+    let writer_rd = Arc::clone(&writer);
+    let utf8 = is_utf8(charset);
     let (cols0, rows0) = (params.cols, params.rows);
 
     let join = tokio::spawn(async move {
@@ -117,7 +119,9 @@ pub async fn telnet_connect(
                     let (data, responses) = parser.feed(&buf[..n]);
                     if !responses.is_empty() {
                         let mut w = writer_rd.lock().await;
-                        if w.write_all(&responses).await.is_err() { break; }
+                        if w.write_all(&responses).await.is_err() {
+                            break;
+                        }
                         let _ = w.flush().await;
                     }
                     if !data.is_empty() {
@@ -128,7 +132,9 @@ pub async fn telnet_connect(
                             let _ = decoder.decode_to_string(&data, &mut s, false);
                             engine.encode(s.as_bytes())
                         };
-                        if app_out.emit(&out_event, encoded).is_err() { break; }
+                        if app_out.emit(&out_event, encoded).is_err() {
+                            break;
+                        }
                     }
                 }
                 Err(_) => break,
@@ -182,7 +188,9 @@ pub async fn telnet_resize(
 ) -> Result<(), String> {
     let writer = {
         let mut guard = state.sessions.lock().unwrap();
-        let Some(s) = guard.get_mut(&session_id) else { return Ok(()) };
+        let Some(s) = guard.get_mut(&session_id) else {
+            return Ok(());
+        };
         s.cols = cols;
         s.rows = rows;
         Arc::clone(&s.writer)

@@ -5,6 +5,14 @@ import react from "@vitejs/plugin-react";
 // stay visible, and src-tauri excluded from the file watcher.
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        tray: "tray.html",
+      },
+    },
+  },
   clearScreen: false,
   server: {
     port: 1420,
