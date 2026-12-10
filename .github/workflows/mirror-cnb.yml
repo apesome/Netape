@@ -1,6 +1,12 @@
 name: Mirror Netape release to CNB
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published stable version tag or latest
+        type: string
+        default: latest
   workflow_dispatch:
     inputs:
       tag:

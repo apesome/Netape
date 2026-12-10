@@ -456,7 +456,7 @@ const zh_CN: Record<string, string> = {
   "about.repository": "GitHub 仓库",
   "about.latestVersion": "最新发行版",
   "about.releases": "发行记录",
-  "about.fetching": "正在获取 GitHub 信息…",
+  "about.fetching": "正在获取最新版本信息…",
   "about.noRelease": "尚未发布",
   "about.unavailable": "暂不可用",
   "about.offline": "部分 GitHub 信息暂不可用，已保留本地信息",

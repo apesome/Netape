@@ -168,3 +168,11 @@ jobs:
     with:
       publish: true
     secrets: inherit
+
+  mirror-cnb:
+    needs: deploy-catalog
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/mirror-cnb.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

@@ -176,3 +176,11 @@ jobs:
       - name: Deploy merged plugin catalog
         id: deployment
         uses: actions/deploy-pages@v4
+
+  mirror-cnb:
+    needs: publish
+    if: inputs.publish
+    uses: ./.github/workflows/mirror-cnb.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
