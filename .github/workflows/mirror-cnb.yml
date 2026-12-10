@@ -13,10 +13,6 @@ on:
         description: Published stable version tag or latest
         default: latest
         type: string
-  workflow_run:
-    workflows: [Publish Windows release, Publish macOS and Linux release]
-    types: [completed]
-
 permissions:
   contents: read
 
@@ -26,10 +22,7 @@ concurrency:
 
 jobs:
   mirror:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

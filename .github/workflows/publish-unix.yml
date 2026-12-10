@@ -179,7 +179,7 @@ jobs:
 
   mirror-cnb:
     needs: publish
-    if: inputs.publish
+    if: inputs.publish && github.ref_type == 'tag'
     uses: ./.github/workflows/mirror-cnb.yml
     with:
       tag: ${{ github.ref_name }}

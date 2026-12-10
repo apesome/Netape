@@ -28,7 +28,7 @@ Get-Content -Raw "$env:USERPROFILE/.netape/publisher/updater.key" |
 
 1. 同步更新根 `Cargo.toml`、`package.json`、`package-lock.json`、`Cargo.lock` 和 `src-tauri/tauri.conf.json` 的应用版本。构建检查通过后提交，发布脚本会核对应用版本是否一致。
 2. 修改了插件时，同步更新对应 crate 的 `Cargo.toml` 与 `plugin.json`。未修改的插件继续使用已经发布的原始包。
-3. 推送源码到 `main`，再推送与应用版本一致的标签。GitHub Actions 发布成功的平台会分别同步 CNB。发布失败时，Actions 最多自动重试失败任务两次。
+3. 推送源码到 `main`，再推送与应用版本一致的标签。Windows 与 Unix 发布成功后分别同步 CNB，互不等待对方；发布失败时，Actions 最多自动重试失败任务两次。
 
 工作流会将签名后的更新包和各平台的 `netape-update-*.json` 一起上传到应用 Release，并将清单同步到 GitHub Pages 的 `updates/`。Windows 的 EXE、MSI 安装版、macOS 的应用和 Linux 的 AppImage 可在「设置 → 关于」下载并安装更新。Linux 的 DEB 安装版通过系统包管理更新。首次从旧版迁移时，需要先安装带更新器的版本。
 
