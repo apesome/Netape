@@ -42,9 +42,9 @@ jobs:
           ARTIFACT_ID: ${{ inputs.artifact_id }}
         run: |
           if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then exit 1; fi
-          catalog_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --paginate --jq '.artifacts[] | select(.expired == false) | select(.name == "signed-plugin-catalog" or .name == "signed-plugin-catalog-windows") | [.id, .name] | @tsv' |
+          catalog_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --paginate --jq '.artifacts[] | select(.expired == false) | select(.name == "signed-plugin-catalog" or (.name | startswith("signed-plugin-catalog-"))) | [.id, .name] | @tsv' |
             awk -v requested="$ARTIFACT_ID" 'requested != "" && $1 == requested { print $1; found=1; exit }
-              requested == "" && $2 == "signed-plugin-catalog" && $1 > merged { merged=$1 }
+              requested == "" && $2 != "signed-plugin-catalog-windows" && $1 > merged { merged=$1 }
               requested == "" && $2 == "signed-plugin-catalog-windows" && $1 > windows { windows=$1 }
               END { if (!found && requested == "") { if (merged) print merged; else if (windows) print windows } }')
           if [[ ! "$catalog_id" =~ ^[0-9]+$ ]]; then

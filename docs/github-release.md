@@ -28,7 +28,7 @@ Get-Content -Raw "$env:USERPROFILE/.netape/publisher/updater.key" |
 
 1. 同步更新根 `Cargo.toml`、`package.json`、`package-lock.json`、`Cargo.lock` 和 `src-tauri/tauri.conf.json` 的应用版本。构建检查通过后提交，发布脚本会核对应用版本是否一致。
 2. 修改了插件时，同步更新对应 crate 的 `Cargo.toml` 与 `plugin.json`。未修改的插件继续使用已经发布的原始包。
-3. 推送源码到 `main`，再推送与应用版本一致的标签。Windows 与 Unix 发布成功后分别同步 CNB，互不等待对方；发布失败时，Actions 最多自动重试失败任务两次。
+3. 推送源码到 `main`，再推送与应用版本一致的标签。Windows 安装包发布后立即同步 CNB；Linux 和 macOS 分别发布并追加到同一版本的 CNB 镜像。标签发布失败时，Actions 最多自动重试失败任务两次。
 
 工作流会将签名后的更新包和各平台的 `netape-update-*.json` 一起上传到应用 Release，并将清单同步到 GitHub Pages 的 `updates/`。Windows 的 EXE、MSI 安装版、macOS 的应用和 Linux 的 AppImage 可在「设置 → 关于」下载并安装更新。Linux 的 DEB 安装版通过系统包管理更新。首次从旧版迁移时，需要先安装带更新器的版本。
 
@@ -82,7 +82,7 @@ EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和�
 
 ## CNB 下载镜像
 
-[Netape 的 CNB 仓库](https://cnb.cool/apesome/Netape)提供安装包镜像。GitHub Actions 的 **Mirror Netape release to CNB** 在发布流程成功后同步，也可手动填写版本标签补发。
+[Netape 的 CNB 仓库](https://cnb.cool/apesome/Netape)提供安装包镜像。Windows、Linux 和 macOS 的发布任务成功后分别同步，也可在 **Mirror Netape release to CNB** 手动填写版本标签补发。
 
 在 GitHub Actions 中配置一个 `CNB_TOKEN` Secret。对应的 CNB 访问令牌限定在 `apesome/Netape` 仓库，授予 `repo-code` 和 `repo-release` 读写权限。镜像任务用同一枚令牌推送源码标签和发布安装包。
 
@@ -90,7 +90,7 @@ EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和�
 
 ## macOS 和 Linux 发布
 
-先完成 Windows 发布以创建应用 Release 和插件 Release，再运行 **Actions → Publish macOS and Linux release**。四个目标全部构建成功后才执行发布；取消 `publish` 仅保留构建产物。
+Windows 发布并部署插件目录后，标签工作流会自动并行构建 Linux 和 macOS。每个平台的两个架构都构建成功后，即可独立发布并同步 CNB。需要手动补包时，在 **Actions → Publish macOS and Linux release** 选择平台；取消 `publish` 仅保留构建产物。
 
 | Runner | Rust target | 安装格式 |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ EXE 的安装与卸载图标使用 Netape 图标，向导使用定制页眉和�
 
 发布器验证每个平台的源码提交、版本、文件大小及 SHA-256，向当前应用 Release 追加安装器、校验文件和 `.build.json` 源码记录。同版本插件 Release 会追加缺失的平台，已发布归档经校验后复用。合并目录前从 Pages 下载并验签，合并时保留 Windows 记录，再签名部署至 Pages。请先等 Windows 发布的 Pages 部署成功。
 
-Linux x64 以 Ubuntu 22.04 为基础，ARM64 以 Ubuntu 24.04 为基础，需要 WebKitGTK 4.1。macOS 安装包未使用 Developer ID 签名或公证。CI 检查原生编译和打包，不等同于在各系统上完成交互式终端、SSH 和文件传输测试。
+Linux x64 以 Ubuntu 22.04 为基础，ARM64 以 Ubuntu 24.04 为基础，需要 WebKitGTK 4.1。macOS 的签名和公证取决于仓库的 Apple 凭据配置。CI 检查原生编译和打包，不等同于在各系统上完成交互式终端、SSH 和文件传输测试。
 
 ## 本地发布
 

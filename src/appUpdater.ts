@@ -20,6 +20,7 @@ let autoDownload: boolean | undefined;
 const listeners = new Set<() => void>();
 const autoDownloadKey = "Setting.Update.autoDownload";
 const backgroundCheckInterval = 10 * 60 * 1000;
+const packageDownloadTimeout = 5 * 60 * 1000;
 
 function preferredUpdateSource(): UpdateSource {
   return getLang() === "zh_CN" ? "cnb" : "github";
@@ -180,7 +181,7 @@ export async function downloadAppUpdate() {
         received += event.data.chunkLength;
         setState({ phase: "downloading", version, percent: total > 0 ? Math.min(100, Math.floor(received * 100 / total)) : undefined });
       }
-    });
+    }, { timeout: packageDownloadTimeout });
   };
   try {
     try {

@@ -4,7 +4,16 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { validateBundle, mergeCatalog, publishedPluginArtifact } from '../scripts/unix-release.mjs';
+import { validateBundle, validateUnixTargets, mergeCatalog, publishedPluginArtifact } from '../scripts/unix-release.mjs';
+
+test('Linux can be published without macOS, but both Linux architectures must belong to the batch', () => {
+  const linux = ['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu'];
+  const macos = ['x86_64-apple-darwin', 'aarch64-apple-darwin'];
+  assert.doesNotThrow(() => validateUnixTargets('linux', linux));
+  assert.doesNotThrow(() => validateUnixTargets('macos', macos));
+  assert.throws(() => validateUnixTargets('linux', [linux[0], linux[0]]), /platform builds/);
+  assert.throws(() => validateUnixTargets('linux', [linux[0], macos[1]]), /platform builds/);
+});
 
 test('platform publisher rejects changed files, traversal and wrong provenance', () => {
   const dir = mkdtempSync(join(tmpdir(), 'netape-unix-test-'));

@@ -90,7 +90,17 @@ function stage(target) {
   save(join(output, 'build.json'), { version, target, commit: run('git', ['rev-parse', 'HEAD']).trim(), assets, updater });
   console.log(`Staged ${target}: ${assets.map(item => item.name).join(', ')}`);
 }
-async function publish() {
+export function validateUnixTargets(platform, built) {
+  if (!['linux', 'macos'].includes(platform)) throw new Error('Expected linux or macos');
+  const suffix = platform === 'linux' ? '-linux-gnu' : '-apple-darwin';
+  const expected = Object.keys(targets).filter(target => target.endsWith(suffix));
+  const builtTargets = new Set(built);
+  if (built.length !== expected.length || expected.some(target => !builtTargets.has(target))) {
+    throw new Error(`Expected exactly these platform builds: ${expected.join(', ')}`);
+  }
+}
+
+async function publish(platform) {
   const repository = process.env.GITHUB_REPOSITORY || 'apesome/Netape';
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid repository');
   const version = read(join(root, 'package.json')).version;
@@ -99,7 +109,7 @@ async function publish() {
   const output = join(root, 'plugin-release');
   const directories = readdirSync(join(output, 'unix')).map(name => join(output, 'unix', name));
   const builds = directories.map(directory => ({ directory, manifest: validateBundle(directory, version, commit) }));
-  if (builds.length !== Object.keys(targets).length || new Set(builds.map(item => item.manifest.target)).size !== builds.length) throw new Error('Expected all four unique platform builds');
+  validateUnixTargets(platform, builds.map(item => item.manifest.target));
   const appTag = `v${version}`;
   const releaseInfo = tag => JSON.parse(gh(['api', `repos/${repository}/releases/tags/${tag}`]));
   const appRelease = releaseInfo(appTag);
@@ -192,16 +202,22 @@ async function publish() {
   catalog.generatedAt = Math.floor(Date.now() / 1000);
   catalog.expiresAt = catalog.generatedAt + 60 * 86400;
   writePluginCatalogs(join(output, 'site'), catalog, privateKey, signature.keyId);
-  const section = '\n## macOS and Linux packages\n\nmacOS: Intel x64 and Apple Silicon ARM64 DMG. Linux: x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1. SHA-256 files and per-platform source commit manifests accompany every installer. FTP, SMB, S3, Serial and WebDAV plugin packages are available for the published platforms. Native builds and packaging are verified by CI; interactive desktop sessions have not been tested on these runners.\n\n';
-  const marker = '\n## macOS and Linux packages\n';
+  const label = platform === 'linux' ? 'Linux' : 'macOS';
+  const description = platform === 'linux'
+    ? 'x64 (Ubuntu 22.04+) and ARM64 (Ubuntu 24.04+) DEB and AppImage, requiring WebKitGTK 4.1.'
+    : 'Intel x64 and Apple Silicon ARM64 DMG.';
+  const marker = `\n## ${label} packages\n`;
+  const notesBody = (appRelease.body || '').split(marker);
+  const remaining = notesBody[1]?.indexOf('\n## ') ?? -1;
+  const previous = notesBody[0] + (remaining >= 0 ? notesBody[1].slice(remaining) : '');
   const notes = join(output, 'unix-release-notes.md');
-  writeFileSync(notes, appRelease.body.split(marker)[0] + section + `Platform package source: https://github.com/${repository}/tree/${commit}\n`);
+  writeFileSync(notes, previous.trimEnd() + '\n' + marker + `\n${description} SHA-256 files and build provenance accompany the installers.\n\nPlatform package source: https://github.com/${repository}/tree/${commit}\n`);
   gh(['release', 'edit', appTag, '--repo', repository, '--notes-file', notes]);
   writeFileSync(join(output, 'site/.nojekyll'), '');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === 'stage') stage(process.argv[3]);
-  else if (process.argv[2] === 'publish') await publish();
-  else throw new Error('Usage: node scripts/unix-release.mjs stage TARGET | publish');
+  else if (process.argv[2] === 'publish') await publish(process.argv[3]);
+  else throw new Error('Usage: node scripts/unix-release.mjs stage TARGET | publish linux|macos');
 }

@@ -3,11 +3,19 @@ name: Publish macOS and Linux release
 on:
   workflow_call:
     inputs:
+      platform:
+        type: string
+        required: true
       publish:
         type: boolean
         default: true
   workflow_dispatch:
     inputs:
+      platform:
+        description: Platform to build and publish
+        type: choice
+        options: [linux, macos]
+        required: true
       publish:
         description: Append packages to the existing app release and deploy the signed catalog
         type: boolean
@@ -17,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.ref_type == 'tag' && format('netape-unix-{0}', github.ref) || 'netape-publish' }}
+  group: ${{ github.workflow == 'Publish macOS and Linux release' && 'netape-publish' || format('netape-unix-{0}-{1}', github.ref, inputs.platform) }}
   cancel-in-progress: false
 
 jobs:
@@ -26,19 +34,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            bundles: dmg
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            bundles: dmg
-          - runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb,appimage
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            bundles: deb,appimage
+        include: ${{ fromJSON(inputs.platform == 'linux' &&
+          '[{"runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","bundles":"deb,appimage"},{"runner":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","bundles":"deb,appimage"}]' ||
+          '[{"runner":"macos-15-intel","target":"x86_64-apple-darwin","bundles":"dmg"},{"runner":"macos-15","target":"aarch64-apple-darwin","bundles":"dmg"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -140,6 +138,9 @@ jobs:
     needs: build
     if: inputs.publish
     runs-on: ubuntu-latest
+    concurrency: netape-unix-catalog-publish
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     permissions:
       contents: write
       pages: write
@@ -152,35 +153,42 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Read version from the build source
+        id: version
+        run: node -e 'console.log("tag=v" + require("./package.json").version)' >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
-          pattern: unix-*
+          pattern: ${{ inputs.platform == 'linux' && 'unix-*-linux-gnu' || 'unix-*-apple-darwin' }}
           path: plugin-release/unix
       - name: Publish verified platform packages and signed catalog
         env:
           GH_TOKEN: ${{ github.token }}
           PLUGIN_CATALOG_PRIVATE_KEY: ${{ secrets.PLUGIN_CATALOG_PRIVATE_KEY }}
-        run: node scripts/unix-release.mjs publish
+          RELEASE_PLATFORM: ${{ inputs.platform }}
+        run: node scripts/unix-release.mjs publish "$RELEASE_PLATFORM"
       - name: Mirror update manifests to Pages
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/app-update-release.mjs mirror plugin-release/site
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ inputs.platform }}-attempt-${{ github.run_attempt }}
           path: plugin-release/site
       - uses: actions/upload-artifact@v4
         with:
-          name: signed-plugin-catalog
+          name: signed-plugin-catalog-${{ inputs.platform }}-attempt-${{ github.run_attempt }}
           path: plugin-release/site/plugins/
           if-no-files-found: error
       - name: Deploy merged plugin catalog
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ inputs.platform }}-attempt-${{ github.run_attempt }}
 
   mirror-cnb:
     needs: publish
-    if: inputs.publish && github.ref_type == 'tag'
+    if: inputs.publish
     uses: ./.github/workflows/mirror-cnb.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ needs.publish.outputs.tag }}
     secrets: inherit

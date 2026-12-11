@@ -82,13 +82,17 @@ fn show_tray_popup<R: Runtime>(app: &AppHandle<R>, rect: tauri::Rect) {
     let popup = if let Some(window) = app.get_webview_window(TRAY_MENU_LABEL) {
         window
     } else {
-        match WebviewWindowBuilder::new(app, TRAY_MENU_LABEL, WebviewUrl::App("tray.html".into()))
+        let builder = WebviewWindowBuilder::new(app, TRAY_MENU_LABEL, WebviewUrl::App("tray.html".into()))
             .title("Netape")
             .inner_size(TRAY_MENU_WIDTH, TRAY_MENU_HEIGHT)
             .resizable(false)
-            .decorations(false)
+            .decorations(false);
+        // Transparent WebViews on macOS require Tauri's private API feature.
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder
             .transparent(true)
-            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .background_color(tauri::window::Color(0, 0, 0, 0));
+        match builder
             // Windows native shadows add a white frame to undecorated windows.
             .shadow(!cfg!(windows))
             .always_on_top(true)

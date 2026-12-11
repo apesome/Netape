@@ -157,7 +157,7 @@ jobs:
         with:
           artifact_name: github-pages-windows
 
-  publish-unix:
+  publish-linux:
     needs: deploy-catalog
     if: github.ref_type == 'tag'
     uses: ./.github/workflows/publish-unix.yml
@@ -167,12 +167,26 @@ jobs:
       id-token: write
     with:
       publish: true
+      platform: linux
+    secrets: inherit
+
+  publish-macos:
+    needs: deploy-catalog
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/publish-unix.yml
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    with:
+      publish: true
+      platform: macos
     secrets: inherit
 
   mirror-cnb:
     needs: build
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.publish
     uses: ./.github/workflows/mirror-cnb.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
     secrets: inherit
