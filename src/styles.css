@@ -6177,6 +6177,25 @@ input[type="number"].hf-ctrl {
   align-items: center;
   gap: 4px;
 }
+.sftp-offline-reconnect {
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.12s, background 0.12s;
+}
+.sftp-offline-reconnect:hover {
+  color: var(--fg);
+  background: rgba(255,255,255,0.08);
+}
+.sftp-offline-reconnect:focus-visible {
+  outline: 1px solid var(--accent, #89b4fa);
+  outline-offset: 2px;
+}
 .sftp-offline-icon-chip {
   display: inline-flex;
   align-items: center;
@@ -6187,11 +6206,9 @@ input[type="number"].hf-ctrl {
   border: 1px solid var(--border2);
   color: var(--fg);
   flex-shrink: 0;
-  pointer-events: auto;
-  cursor: pointer;
   transition: background 0.12s;
 }
-.sftp-offline-icon-chip:hover { background: rgba(255,255,255,0.16); }
+.sftp-offline-reconnect:hover .sftp-offline-icon-chip { background: rgba(255,255,255,0.16); }
 
 /* Drag-drop upload overlay */
 .sftp-drag-overlay {

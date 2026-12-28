@@ -24,6 +24,9 @@ pub fn settings_set(
         }
     } else if key == "Setting.Appearance.language" {
         let _ = crate::refresh_tray_menu(&app, &value);
+    } else if key == "Setting.Appearance.theme" {
+        #[cfg(not(target_os = "linux"))]
+        let _ = crate::refresh_tray_menu(&app, &value);
     }
     Ok(())
 }

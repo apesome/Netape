@@ -24,7 +24,7 @@ test('publishing tools package immutable target archives and sign exact index by
     run('pack','--id','serial','--target','x86_64-pc-windows-gnu','--no-build','--binary',binary,'--notices',notices,'--out',out);
     run('pack','--id','webdav','--target','x86_64-pc-windows-gnu','--no-build','--binary',binary,'--notices',notices,'--out',out);
     const indexPath=join(out,'index.json'), bytes=readFileSync(indexPath), index=JSON.parse(bytes);
-    assert.equal(index.plugins.length,4); assert.equal(index.plugins[0].version,'1.0.0');
+    assert.equal(index.plugins.length,4); assert.equal(index.plugins[0].version,'1.0.1');
     const serial=index.plugins.find(entry=>entry.id==='serial');
     assert.equal(serial.minAppVersion,'1.0.2');
     assert.equal(serial.kind,'terminal');
@@ -37,7 +37,7 @@ test('publishing tools package immutable target archives and sign exact index by
     for(const [target,artifact]of Object.entries(index.plugins[0].platforms)) {
       const name=artifact.url.split('/').at(-1), file=readFileSync(join(out,name));
       assert.equal(artifact.size,file.length);assert.equal(artifact.sha256,createHash('sha256').update(file).digest('hex'));
-      assert.ok(artifact.url.includes('/plugin-ftp-v1.0.0/'));
+      assert.ok(artifact.url.includes('/plugin-ftp-v1.0.1/'));
       const unpacked=target.includes('windows')?file:gunzipSync(file);
       for(const expected of ['plugin.json','netape-ftp','licenses/Netape-AGPL-3.0.txt','dependency-MIT.txt']) assert.ok(unpacked.includes(Buffer.from(expected)),expected);
     }

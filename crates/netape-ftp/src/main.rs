@@ -155,6 +155,13 @@ fn cmd_list(ftp: &mut Option<FtpStream>, p: &Value) -> Result<Value, String> {
     for line in &lines {
         // Unparseable lines (e.g. a "total 4" header) are skipped.
         if let Ok(file) = FtpFile::try_from(line.as_str()) {
+            // LIST/MLSD responses commonly include these navigation entries.
+            // The file pane renders its own single parent-directory row, so
+            // passing them through duplicates it and lets navigation build
+            // paths such as `/dir/../..`.
+            if is_pseudo_directory_entry(file.name()) {
+                continue;
+            }
             let modified = file
                 .modified()
                 .duration_since(UNIX_EPOCH)
@@ -170,6 +177,10 @@ fn cmd_list(ftp: &mut Option<FtpStream>, p: &Value) -> Result<Value, String> {
         }
     }
     Ok(json!({ "entries": entries }))
+}
+
+fn is_pseudo_directory_entry(name: &str) -> bool {
+    matches!(name, "." | "..")
 }
 
 fn cmd_stat(ftp: &mut Option<FtpStream>, p: &Value) -> Result<Value, String> {
@@ -260,5 +271,18 @@ impl Read for ProgressReader {
             }
         }
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_pseudo_directory_entry;
+
+    #[test]
+    fn skips_only_ftp_navigation_entries() {
+        assert!(is_pseudo_directory_entry("."));
+        assert!(is_pseudo_directory_entry(".."));
+        assert!(!is_pseudo_directory_entry("..."));
+        assert!(!is_pseudo_directory_entry(".config"));
     }
 }

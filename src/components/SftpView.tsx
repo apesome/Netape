@@ -421,6 +421,63 @@ const providerCaps = (p: TransferProvider | undefined) => ({
 
 const providerUnsupportedLabel = (p: TransferProvider | undefined) => (p ?? "sftp").toUpperCase();
 
+type OpenRemoteResult = { sftp_id: string; home_dir: string };
+
+/** Open a remote transfer session using the same host data for connect and reconnect. */
+async function openRemoteSession(
+  provider: TransferProvider,
+  host: Host,
+  defaultDir: string,
+): Promise<OpenRemoteResult> {
+  if (provider === "ftp") {
+    return invoke<OpenRemoteResult>("ftp_open_host", {
+      params: {
+        host:        host.host,
+        port:        host.port,
+        username:    host.username || undefined,
+        password:    host.authentication.password || undefined,
+        passive:     true,
+        encoding:    host.options?.encoding || undefined,
+        defaultDir:  defaultDir || undefined,
+        jumpHostIds: host.options?.jumpHosts?.length ? host.options.jumpHosts : undefined,
+      },
+    });
+  }
+  if (provider === "smb") {
+    return invoke<OpenRemoteResult>("smb_open_host", {
+      params: {
+        host:       host.host,
+        share:      host.options?.extras?.smbShare || "",
+        username:   host.username || undefined,
+        password:   host.authentication.password || undefined,
+        domain:     host.options?.extras?.smbDomain || undefined,
+        defaultDir: defaultDir || undefined,
+      },
+    });
+  }
+  if (provider === "s3") {
+    return invoke<OpenRemoteResult>("s3_open_host", { hostId: host.id });
+  }
+  if (provider === "webdav") {
+    return invoke<OpenRemoteResult>("webdav_open_host", { hostId: host.id });
+  }
+  return invoke<OpenRemoteResult>("sftp_open_host", {
+    params: {
+      host:        host.host,
+      port:        host.port,
+      username:    host.username,
+      authType:    host.authentication.type,
+      password:    (host.authentication.type === "Password" || host.authentication.type === "PublicKey") ? host.authentication.password : undefined,
+      proxyType:   host.proxy.type !== "NO" ? host.proxy.type : undefined,
+      proxyHost:   host.proxy.host      || undefined,
+      proxyPort:   host.proxy.port      || undefined,
+      proxyUser:   host.proxy.username  || undefined,
+      proxyPass:   host.proxy.password  || undefined,
+      jumpHostIds: host.options?.jumpHosts?.length ? host.options.jumpHosts : undefined,
+    },
+  });
+}
+
 interface PaneTab {
   id:           string;
   selectingHost?: boolean;
@@ -440,6 +497,7 @@ interface PaneTab {
   pinned?:      boolean;   // cannot be closed
   connected?:   boolean;   // undefined=local, true=sftp ok, false=sftp dropped
   hostId?:      string;    // host.id for reconnect
+  reconnectAttempt?: number; // automatic reconnect attempt currently in progress
 }
 
 interface ColWidths { name: number; type: number; size: number; date: number; perms: number; owner: number; }
@@ -1038,17 +1096,21 @@ function FilePane({
               <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
               <line x1="12" y1="20" x2="12.01" y2="20"/>
             </svg>
-            <span className="sftp-offline-overlay-title">{i18nT("sftp.disconnected")}</span>
-            <span className="sftp-offline-overlay-hint">
+            <span className="sftp-offline-overlay-title">
+              {active?.reconnectAttempt
+                ? i18nT("sftp.reconnecting", { attempt: active.reconnectAttempt, max: 3 })
+                : i18nT("sftp.disconnected")}
+            </span>
+            <button type="button" className="sftp-offline-overlay-hint sftp-offline-reconnect"
+              onClick={() => active && onRefresh(active.id)}>
               {i18nT("sftp.clickReconnect")}
-              <span className="sftp-offline-icon-chip"
-                onClick={() => active && onRefresh(active.id)}>
+              <span className="sftp-offline-icon-chip">
                 <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12.5 2.5v4h-4"/><path d="M11.5 9.5A5 5 0 1 1 9.5 4L12.5 6.5"/>
                 </svg>
               </span>
-              {i18nT("sftp.reconnect")}
-            </span>
+              {active?.reconnectAttempt ? i18nT("sftp.reconnectNow") : i18nT("sftp.reconnect")}
+            </button>
           </div>
         )}
       </div>
@@ -1250,6 +1312,9 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
   // ── SFTP sessions ─────────────────────────────────────────────────────────
   const sftpSessions       = useRef<Set<string>>(new Set());
   const sftpStatusUnlisten = useRef<Map<string, UnlistenFn>>(new Map());
+  const reconnectingTabs   = useRef<Set<string>>(new Set());
+  const reconnectGenerations = useRef<Map<string, number>>(new Map());
+  const autoReconnectRef = useRef<(tabId: string, pane: "left" | "right") => void>(() => {});
 
   // ── Show hidden files (per pane) ─────────────────────────────────────────
   const [leftShowHidden,  setLeftShowHidden]  = useState(true);
@@ -1338,9 +1403,14 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
   ): Promise<boolean> => {
     setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: true } : t));
     try {
-      const entries = sftpId
+      const loadedEntries = sftpId
         ? await invoke<FileEntry[]>(rcmd(providerOf(sftpId), "list_dir"), { sftpId, path })
         : await invoke<FileEntry[]>("local_list_dir", { path });
+      // Defensive filter for older FTP plugin versions: "." and ".." are
+      // navigation markers handled by the pane itself, never file rows.
+      const entries = sftpId && providerOf(sftpId) === "ftp"
+        ? loadedEntries.filter(e => e.name !== "." && e.name !== "..")
+        : loadedEntries;
       setTabs(prev => prev.map(t =>
         t.id === tabId
           ? { ...t, loading: false, entries, path, input: path, selected: new Set() }
@@ -1480,6 +1550,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
   ) => {
     const tab = tabs.find(t => t.id === tabId);
     if (tab?.pinned || (tabs[0]?.id === tabId && tab?.selectingHost)) return;
+    reconnectGenerations.current.set(tabId, (reconnectGenerations.current.get(tabId) ?? 0) + 1);
     if (tab?.sftpId) {
       sftpStatusUnlisten.current.get(tab.sftpId)?.();
       sftpStatusUnlisten.current.delete(tab.sftpId);
@@ -1513,6 +1584,32 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
     setActive(tab.id);
   };
 
+  const watchSession = useCallback(async (sftpId: string, provider: TransferProvider) => {
+    let handled = false;
+    const ref_ = { fn: null as UnlistenFn | null };
+    const chan = revt(provider, provider === "sftp" ? "status" : "exit", sftpId);
+    const ul = await listen<string>(chan, ev => {
+      if (handled || (provider === "sftp" && ev.payload !== "disconnected")) return;
+      handled = true;
+      const leftTab = leftTabsRef.current.find(t => t.sftpId === sftpId);
+      const rightTab = leftTab ? undefined : rightTabsRef.current.find(t => t.sftpId === sftpId);
+      const disconnectedTab = leftTab ?? rightTab;
+      setLeftTabs(prev  => prev.map(t => t.sftpId === sftpId ? { ...t, connected: false } : t));
+      setRightTabs(prev => prev.map(t => t.sftpId === sftpId ? { ...t, connected: false } : t));
+      sftpStatusUnlisten.current.delete(sftpId);
+      ref_.fn?.();
+      if (provider === "ftp" && disconnectedTab) {
+        autoReconnectRef.current(disconnectedTab.id, leftTab ? "left" : "right");
+      }
+    });
+    if (handled) {
+      ul();
+    } else {
+      ref_.fn = ul;
+      sftpStatusUnlisten.current.set(sftpId, ul);
+    }
+  }, []);
+
   const handleHostConnect = async (host: Host, pane: "left" | "right", targetTabId?: string) => {
     const connectionKey = targetTabId ?? pane;
     if (connectingTabsRef.current.has(connectionKey)) return;
@@ -1522,49 +1619,11 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
     const plan = getProtocol(proto)?.tab;
     const provider: TransferProvider = plan?.kind === "transfer" ? plan.provider : "sftp";
     try {
-      const { sftp_id: sftpId, home_dir: homeDir } = provider === "ftp"
-        ? await invoke<{ sftp_id: string; home_dir: string }>("ftp_open_host", {
-            params: {
-              host:       host.host,
-              port:       host.port,
-              username:   host.username || undefined,
-              password:   host.authentication.password || undefined,
-              passive:    true,
-              encoding:   host.options?.encoding || undefined,
-              defaultDir:  host.options?.sftpDefaultDirectory || undefined,
-              jumpHostIds: host.options?.jumpHosts?.length ? host.options.jumpHosts : undefined,
-            },
-          })
-        : provider === "smb"
-          ? await invoke<{ sftp_id: string; home_dir: string }>("smb_open_host", {
-              params: {
-                host: host.host,
-                share: host.options?.extras?.smbShare || "",
-                username: host.username || undefined,
-                password: host.authentication.password || undefined,
-                domain: host.options?.extras?.smbDomain || undefined,
-                defaultDir: host.options?.sftpDefaultDirectory || undefined,
-              },
-            })
-        : provider === "s3"
-          ? await invoke<{ sftp_id: string; home_dir: string }>("s3_open_host", { hostId: host.id })
-        : provider === "webdav"
-          ? await invoke<{ sftp_id: string; home_dir: string }>("webdav_open_host", { hostId: host.id })
-        : await invoke<{ sftp_id: string; home_dir: string }>("sftp_open_host", {
-            params: {
-              host:        host.host,
-              port:        host.port,
-              username:    host.username,
-              authType:    host.authentication.type,
-              password:    (host.authentication.type === "Password" || host.authentication.type === "PublicKey") ? host.authentication.password : undefined,
-              proxyType:   host.proxy.type !== "NO" ? host.proxy.type : undefined,
-              proxyHost:   host.proxy.host      || undefined,
-              proxyPort:   host.proxy.port      || undefined,
-              proxyUser:   host.proxy.username  || undefined,
-              proxyPass:   host.proxy.password  || undefined,
-              jumpHostIds: host.options?.jumpHosts?.length ? host.options.jumpHosts : undefined,
-            },
-          });
+      const { sftp_id: sftpId, home_dir: homeDir } = await openRemoteSession(
+        provider,
+        host,
+        host.options?.sftpDefaultDirectory || "",
+      );
       const targetTabsRef = pane === "left" ? leftTabsRef : rightTabsRef;
       if (!mountedRef.current || (targetTabId && !targetTabsRef.current.some(item => item.id === targetTabId))) {
         await invoke(rcmd(provider, "close"), { sftpId });
@@ -1572,20 +1631,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
       }
       providerById.current.set(sftpId, provider);
       sftpSessions.current.add(sftpId);
-      await (async () => {
-        const ref_ = { fn: null as UnlistenFn | null };
-        const chan = revt(provider, provider === "sftp" ? "status" : "exit", sftpId);
-        const ul = await listen<string>(chan, ev => {
-          if (provider !== "sftp" || ev.payload === "disconnected") {
-            setLeftTabs(prev  => prev.map(t  => t.sftpId  === sftpId ? { ...t, connected: false } : t));
-            setRightTabs(prev => prev.map(t  => t.sftpId  === sftpId ? { ...t, connected: false } : t));
-            sftpStatusUnlisten.current.delete(sftpId);
-            ref_.fn?.();
-          }
-        });
-        ref_.fn = ul;
-        sftpStatusUnlisten.current.set(sftpId, ul);
-      })();
+      await watchSession(sftpId, provider);
 
       const startPath = provider === "s3" || provider === "webdav" ? homeDir : host.options?.sftpDefaultDirectory || sftpSettings.defaultDir || homeDir;
       const label     = host.name || host.host;
@@ -1702,65 +1748,91 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoConnect?.nonce]);
 
-  // ── Reconnect disconnected SFTP tab ──────────────────────────────────────
+  // ── Reconnect a dropped remote tab using its original backend ─────────────
   const reconnectTab = useCallback(async (
     tabId: string,
-    host:  Host,
     pane:  "left" | "right",
-  ) => {
+    automatic = false,
+  ): Promise<boolean> => {
     const setTabs = pane === "left" ? setLeftTabs : setRightTabs;
     const tabsRef = pane === "left" ? leftTabsRef : rightTabsRef;
+    const oldTab = tabsRef.current.find(t => t.id === tabId);
+    if (!oldTab?.sftpId || !oldTab.hostId) return false;
+    if (reconnectingTabs.current.has(tabId)) return false;
+    const host = propHosts.find(h => h.id === oldTab.hostId);
+    if (!host) {
+      if (!automatic) toast(i18nT("sftp.error.reconnect", { error: "Host not found" }), "error");
+      return false;
+    }
+    const provider = oldTab.provider ?? providerOf(oldTab.sftpId);
+    reconnectingTabs.current.add(tabId);
     setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: true } : t));
     try {
-      const { sftp_id: newSftpId } = await invoke<{ sftp_id: string; home_dir: string }>("sftp_open_host", {
-        params: {
-          host:        host.host,
-          port:        host.port,
-          username:    host.username,
-          authType:    host.authentication.type,
-          password:    (host.authentication.type === "Password" || host.authentication.type === "PublicKey") ? host.authentication.password : undefined,
-          proxyType:   host.proxy.type !== "NO" ? host.proxy.type : undefined,
-          proxyHost:   host.proxy.host      || undefined,
-          proxyPort:   host.proxy.port      || undefined,
-          proxyUser:   host.proxy.username  || undefined,
-          proxyPass:   host.proxy.password  || undefined,
-          jumpHostIds: host.options?.jumpHosts?.length ? host.options.jumpHosts : undefined,
-        },
-      });
-      const oldTab = tabsRef.current.find(t => t.id === tabId);
-      if (oldTab?.sftpId) {
-        sftpStatusUnlisten.current.get(oldTab.sftpId)?.();
-        sftpStatusUnlisten.current.delete(oldTab.sftpId);
-        sftpSessions.current.delete(oldTab.sftpId);
-        invoke(rcmd(providerOf(oldTab.sftpId), "close"), { sftpId: oldTab.sftpId }).catch(() => {});
-        providerById.current.delete(oldTab.sftpId);
+      const { sftp_id: newSftpId } = await openRemoteSession(
+        provider,
+        host,
+        host.options?.sftpDefaultDirectory || "",
+      );
+      const currentTab = tabsRef.current.find(t => t.id === tabId);
+      if (!currentTab) {
+        await invoke(rcmd(provider, "close"), { sftpId: newSftpId }).catch(() => {});
+        return false;
       }
+      const staleSftpId = currentTab.sftpId;
+      if (staleSftpId) {
+        sftpStatusUnlisten.current.get(staleSftpId)?.();
+        sftpStatusUnlisten.current.delete(staleSftpId);
+        sftpSessions.current.delete(staleSftpId);
+        invoke(rcmd(providerOf(staleSftpId), "close"), { sftpId: staleSftpId }).catch(() => {});
+        providerById.current.delete(staleSftpId);
+      }
+      providerById.current.set(newSftpId, provider);
       sftpSessions.current.add(newSftpId);
-      void (async () => {
-        const ref_ = { fn: null as UnlistenFn | null };
-        const ul = await listen<string>(`sftp://status/${newSftpId}`, ev => {
-          if (ev.payload === "disconnected") {
-            setLeftTabs(prev  => prev.map(t => t.sftpId === newSftpId ? { ...t, connected: false } : t));
-            setRightTabs(prev => prev.map(t => t.sftpId === newSftpId ? { ...t, connected: false } : t));
-            sftpStatusUnlisten.current.delete(newSftpId);
-            ref_.fn?.();
-          }
-        });
-        ref_.fn = ul;
-        sftpStatusUnlisten.current.set(newSftpId, ul);
-      })();
-      setTabs(prev => prev.map(t =>
-        t.id === tabId ? { ...t, sftpId: newSftpId, connected: true, loading: false } : t
-      ));
-      const path = oldTab?.path ?? "/";
-      loadDir(tabId, path, newSftpId, setTabs);
+      await watchSession(newSftpId, provider);
+      setTabs(prev => prev.map(t => t.id === tabId ? {
+        ...t, sftpId: newSftpId, connected: true, loading: false, reconnectAttempt: undefined,
+      } : t));
+      void loadDir(tabId, currentTab.path || currentTab.homePath || "/", newSftpId, setTabs);
+      return true;
     } catch (err) {
-      setTabs(prev => prev.map(t =>
-        t.id === tabId ? { ...t, loading: false } : t
-      ));
-      toast(i18nT("sftp.error.reconnect", { error: String(err) }), "error");
+      setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: false } : t));
+      if (!automatic) toast(i18nT("sftp.error.reconnect", { error: compactErrorMessage(err) }), "error");
+      return false;
+    } finally {
+      reconnectingTabs.current.delete(tabId);
     }
-  }, [loadDir]);
+  }, [loadDir, propHosts, watchSession]);
+
+  // FTP connections retry automatically at 1 s / 2 s / 3 s after an
+  // unexpected disconnect. A manual click cancels the pending schedule.
+  const scheduleAutoReconnect = useCallback((tabId: string, pane: "left" | "right") => {
+    const generation = (reconnectGenerations.current.get(tabId) ?? 0) + 1;
+    reconnectGenerations.current.set(tabId, generation);
+    const setTabs = pane === "left" ? setLeftTabs : setRightTabs;
+    const tabsRef = pane === "left" ? leftTabsRef : rightTabsRef;
+    void (async () => {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        if (reconnectGenerations.current.get(tabId) !== generation) return;
+        setTabs(prev => prev.map(t => t.id === tabId ? { ...t, reconnectAttempt: attempt } : t));
+        await new Promise<void>(resolve => setTimeout(resolve, attempt * 1000));
+        if (reconnectGenerations.current.get(tabId) !== generation) return;
+        const tab = tabsRef.current.find(t => t.id === tabId);
+        if (!tab || tab.connected !== false) return;
+        if (await reconnectTab(tabId, pane, true)) return;
+      }
+      if (reconnectGenerations.current.get(tabId) === generation) {
+        setTabs(prev => prev.map(t => t.id === tabId ? { ...t, reconnectAttempt: undefined } : t));
+      }
+    })();
+  }, [reconnectTab]);
+  autoReconnectRef.current = scheduleAutoReconnect;
+
+  const manualReconnectTab = useCallback((tabId: string, pane: "left" | "right") => {
+    reconnectGenerations.current.set(tabId, (reconnectGenerations.current.get(tabId) ?? 0) + 1);
+    const setTabs = pane === "left" ? setLeftTabs : setRightTabs;
+    setTabs(prev => prev.map(t => t.id === tabId ? { ...t, reconnectAttempt: undefined } : t));
+    void reconnectTab(tabId, pane, false);
+  }, [reconnectTab]);
 
   // ── Selection ─────────────────────────────────────────────────────────────
   const selectLeft  = (tabId: string, fn: (p: Set<string>) => Set<string>) =>
@@ -2493,9 +2565,9 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
           onRefresh={tid => {
             const tab = leftTabsRef.current.find(t => t.id === tid);
             if (!tab) return;
-            if (tab.sftpId && tab.connected === false && tab.hostId) {
-              const host = propHosts.find(h => h.id === tab.hostId);
-              if (host) { reconnectTab(tid, host, "left"); return; }
+            if (tab.sftpId && tab.connected === false) {
+              manualReconnectTab(tid, "left");
+              return;
             }
             loadDir(tid, tab.path, tab.sftpId, setLeftTabs);
           }}
@@ -2542,9 +2614,9 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
           onRefresh={tid => {
             const tab = rightTabsRef.current.find(t => t.id === tid);
             if (!tab) return;
-            if (tab.sftpId && tab.connected === false && tab.hostId) {
-              const host = propHosts.find(h => h.id === tab.hostId);
-              if (host) { reconnectTab(tid, host, "right"); return; }
+            if (tab.sftpId && tab.connected === false) {
+              manualReconnectTab(tid, "right");
+              return;
             }
             loadDir(tid, tab.path, tab.sftpId, setRightTabs);
           }}
