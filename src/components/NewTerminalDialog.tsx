@@ -51,6 +51,8 @@ function hostSubtitle(h: Host): string {
  */
 export default function NewTerminalDialog({
   hosts,
+  protocol,
+  onProtocolChange,
   title,
   treeCanPick,
   onPickHost,
@@ -59,6 +61,8 @@ export default function NewTerminalDialog({
   onClose,
 }: {
   hosts: Host[];
+  protocol: string;
+  onProtocolChange: (protocol: string) => void;
   title?: string;
   treeCanPick?: (host: Host) => boolean;
   onPickHost: (host: Host) => void;
@@ -68,7 +72,7 @@ export default function NewTerminalDialog({
 }) {
   const t = useT();
   const [filter, setFilter] = useState("");
-  const [selectedProtocol, setSelectedProtocol] = useState("SSH");
+  const selectedProtocol = protocol;
   const splitHostProtocols = new Set<string>();
   if (treeCanPick) {
     for (const host of hosts) {
@@ -122,7 +126,7 @@ export default function NewTerminalDialog({
               ariaLabel={t("terminal.split.hostType")}
               value={protocolFilter}
               options={protocolOptionsWithIcons}
-              onChange={setSelectedProtocol}
+              onChange={onProtocolChange}
             />
           </div>}
           <div className="new-term-search">

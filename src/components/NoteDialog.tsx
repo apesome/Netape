@@ -1,7 +1,7 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import { Extension, Node as TiptapNode, mergeAttributes } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -90,9 +90,45 @@ const IcClearFormat = () => (
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface Props { onClose: () => void; width?: number; mode?: "drawer" | "dialog" }
+interface Props {
+  onClose: () => void;
+  width?: number;
+  mode?: "drawer" | "dialog";
+  headerActions?: ReactNode;
+  sidebarWidth?: number;
+  onSidebarWidthChange?: (width: number) => void;
+  sidebarCollapsed?: boolean;
+  onSidebarCollapsedChange?: (collapsed: boolean) => void;
+}
 type AddMenu = { parentId: string | null } | null;
 type CtxMenu  = { x: number; y: number; item: Note | null } | null;
+
+const CODE_LANGUAGES = [
+  { value: "", label: "Plain Text" },
+  { value: "bash", label: "Bash" },
+  { value: "shell", label: "Shell" },
+  { value: "powershell", label: "PowerShell" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "python", label: "Python" },
+  { value: "java", label: "Java" },
+  { value: "kotlin", label: "Kotlin" },
+  { value: "go", label: "Go" },
+  { value: "rust", label: "Rust" },
+  { value: "c", label: "C" },
+  { value: "cpp", label: "C++" },
+  { value: "csharp", label: "C#" },
+  { value: "sql", label: "SQL" },
+  { value: "json", label: "JSON" },
+  { value: "yaml", label: "YAML" },
+  { value: "xml", label: "XML" },
+  { value: "html", label: "HTML" },
+  { value: "css", label: "CSS" },
+  { value: "markdown", label: "Markdown" },
+  { value: "dockerfile", label: "Dockerfile" },
+];
+const NOTE_SIDEBAR_MIN = 160;
+const NOTE_SIDEBAR_MAX = 480;
 
 // ── Tree helpers ──────────────────────────────────────────────────────────────
 
@@ -458,6 +494,15 @@ function NoteToolbar({ editor, onSave }: { editor: Editor | null; onSave: () => 
   const hovTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const calcRef     = useRef<() => void>(() => {});
   const act = useCallback((fn: () => void) => { fn(); onSave(); }, [onSave]);
+  const codeState = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      inCodeBlock: Boolean(current?.isActive("codeBlock")),
+      language: current?.isActive("codeBlock") ? String(current.getAttributes("codeBlock").language ?? "") : "",
+    }),
+  });
+  const inCodeBlock = codeState?.inCodeBlock ?? false;
+  const codeLanguage = codeState?.language ?? "";
 
   // Open a panel, anchored below the clicked button
   const openAt = useCallback((name: string, e: React.MouseEvent) => {
@@ -529,7 +574,7 @@ function NoteToolbar({ editor, onSave }: { editor: Editor | null; onSave: () => 
   useLayoutEffect(() => {
     if (!editor) return;
     calcRef.current();
-  }, [editor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editor, inCodeBlock]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const tb = tbRef.current;
@@ -556,6 +601,9 @@ function NoteToolbar({ editor, onSave }: { editor: Editor | null; onSave: () => 
   if (!editor) return <div className="note-toolbar"/>;
 
   const activeAlign = getCurrentAlign(editor);
+  const codeLanguageLabel = codeLanguage
+    ? (CODE_LANGUAGES.find(item => item.value === codeLanguage)?.label ?? codeLanguage)
+    : i18nT("note.plainText");
 
   const handleImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -603,6 +651,15 @@ function NoteToolbar({ editor, onSave }: { editor: Editor | null; onSave: () => 
           {getCurrentFontSize(editor)} <IcChevDown/>
         </button>
       </>
+    )},
+    { key: "codeLang", el: (
+      <button className="note-tb-dd note-code-lang"
+        style={{ display: inCodeBlock ? "inline-flex" : "none", width: 82 }}
+        data-tooltip={i18nT("note.codeLanguage")}
+        onMouseDown={e => { e.preventDefault(); openAt("codeLang", e); }}>
+        <span className="note-tb-dd-label" style={{ maxWidth: 62 }}>{codeLanguageLabel}</span>
+        <IcChevDown/>
+      </button>
     )},
     { key: "s2", isSep: true, el: <span className="note-tb-sep"/> },
     { key: "bius", el: (
@@ -862,6 +919,21 @@ function NoteToolbar({ editor, onSave }: { editor: Editor | null; onSave: () => 
           ))}
         </>
       );
+      case "codeLang": return (
+        <div className="note-code-lang-grid">
+          {CODE_LANGUAGES.map(lang => (
+            <div key={lang.value || "plain"}
+              className={`note-tb-popup-item${codeLanguage === lang.value ? " is-active" : ""}`}
+              onMouseDown={e => {
+                e.preventDefault();
+                act(() => editor.chain().focus().updateAttributes("codeBlock", { language: lang.value || null }).run());
+                close();
+              }}>
+              {lang.value === "" ? i18nT("note.plainText") : lang.label}
+            </div>
+          ))}
+        </div>
+      );
       case "more": return (
         <div className="note-tb-more-panel">
           {groups.slice(overflowFrom).filter(g => !g.isSep).map(g => (
@@ -935,18 +1007,26 @@ function NoteToolbar({ editor, onSave }: { editor: Editor | null; onSave: () => 
 
 // ── NoteDialog ────────────────────────────────────────────────────────────────
 
-export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
+export default function NoteDialog({
+  onClose, width, mode = "drawer", headerActions,
+  sidebarWidth: controlledSidebarWidth, onSidebarWidthChange,
+  sidebarCollapsed: controlledSidebarCollapsed, onSidebarCollapsedChange,
+}: Props) {
   useT();
   const [items,            setItems]            = useState<Note[]>([]);
   const [selectedNote,     setSelectedNote]     = useState<Note | null>(null);
-  const [activeFolderId,   setActiveFolderId]   = useState<string | null>(null);
+  const [treeSelection,    setTreeSelection]    = useState<{ kind: "root" } | { kind: "item"; id: string }>({ kind: "root" });
   const [expanded,         setExpanded]         = useState<Set<string>>(new Set());
   const [renaming,         setRenaming]         = useState<{ id: string; value: string } | null>(null);
   const [inlineFolder,     setInlineFolder]     = useState<{ parentId: string | null; name: string } | null>(null);
   const [addMenu,          setAddMenu]          = useState<AddMenu>(null);
   const [ctxMenu,          setCtxMenu]          = useState<CtxMenu>(null);
-  const [sidebarWidth,     setSidebarWidth]     = useState(220);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(mode !== "dialog");
+  const [localSidebarWidth, setLocalSidebarWidth] = useState(NOTE_SIDEBAR_MIN);
+  const [localSidebarCollapsed, setLocalSidebarCollapsed] = useState(mode !== "dialog");
+  const sidebarWidth = controlledSidebarWidth ?? localSidebarWidth;
+  const setSidebarWidth = onSidebarWidthChange ?? setLocalSidebarWidth;
+  const sidebarCollapsed = controlledSidebarCollapsed ?? localSidebarCollapsed;
+  const setSidebarCollapsed = onSidebarCollapsedChange ?? setLocalSidebarCollapsed;
 
   const titleInputRef        = useRef<HTMLInputElement>(null);
   const saveTimerRef         = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1029,7 +1109,10 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
       }
       if (lastId) {
         const note = list.find(i => i.id === lastId && !i.isFolder);
-        if (note) setSelectedNote(note);
+        if (note) {
+          setSelectedNote(note);
+          setTreeSelection({ kind: "item", id: note.id });
+        }
       }
     });
   }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1078,7 +1161,7 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
     const startX = e.clientX, startW = sidebarWidth;
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
-    const onMove = (ev: MouseEvent) => setSidebarWidth(Math.max(160, Math.min(480, startW + ev.clientX - startX)));
+    const onMove = (ev: MouseEvent) => setSidebarWidth(Math.max(NOTE_SIDEBAR_MIN, Math.min(NOTE_SIDEBAR_MAX, startW + ev.clientX - startX)));
     const onUp   = () => {
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
@@ -1120,6 +1203,7 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
       const newNote  = newItems.find(i => !prevIds.has(i.id) && !i.isFolder);
       if (newNote) {
         setSelectedNote(newNote);
+        setTreeSelection({ kind: "item", id: newNote.id });
         setTimeout(() => { titleInputRef.current?.select(); titleInputRef.current?.focus(); }, 0);
       }
     } catch { }
@@ -1155,6 +1239,7 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
       if (item.isFolder) collect(item.id);
       for (const id of toDelete) await invoke("note_remove", { id });
       if (selectedNote && toDelete.includes(selectedNote.id)) setSelectedNote(null);
+      if (treeSelection.kind === "item" && toDelete.includes(treeSelection.id)) setTreeSelection({ kind: "root" });
       await load();
     } catch { }
   };
@@ -1190,7 +1275,7 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
   function renderTree(parentId: string | null, depth: number) {
     const children    = sortedChildren(items, parentId);
     const inlineInput = inlineFolder?.parentId === parentId ? (
-      <div key="__inline__" className="tree-row" style={{ paddingLeft: 8 + depth * 16 }}>
+      <div key="__inline__" className="tree-row" style={{ paddingLeft: 6 + depth * 12 }}>
         <span className="tree-arrow"/>
         <span className="tree-icon"><IcFolder open={false}/></span>
         <input
@@ -1214,7 +1299,7 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
         {children.map(item => {
           const isFolder   = item.isFolder;
           const isOpen     = expanded.has(item.id);
-          const isSelected = isFolder ? activeFolderId === item.id : selectedNote?.id === item.id;
+          const isSelected = treeSelection.kind === "item" && treeSelection.id === item.id;
           const isRenaming = renaming?.id === item.id;
           const isMenuOpen = addMenu?.parentId === item.id;
 
@@ -1222,14 +1307,14 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
             <div key={item.id} className="tree-node">
               <div
                 className={`tree-row${isSelected ? " tree-row--selected" : ""}`}
-                style={{ paddingLeft: 8 + depth * 16, position: "relative" }}
+                style={{ paddingLeft: 6 + depth * 12, position: "relative" }}
                 onClick={() => {
                   if (isFolder) {
                     setExpanded(e => { const n = new Set(e); n.has(item.id) ? n.delete(item.id) : n.add(item.id); return n; });
-                    setActiveFolderId(item.id);
                   } else {
                     setSelectedNote(item);
                   }
+                  setTreeSelection({ kind: "item", id: item.id });
                 }}
                 onContextMenu={e => {
                   e.preventDefault(); e.stopPropagation();
@@ -1290,9 +1375,9 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
   const noteTree = (
     <div className="note-tree-scroll">
       <div
-        className={`tree-row${activeFolderId === null ? " tree-row--selected" : ""}`}
-        style={{ paddingLeft: 8, position: "relative" }}
-        onClick={() => setActiveFolderId(null)}
+        className={`tree-row${treeSelection.kind === "root" ? " tree-row--selected" : ""}`}
+        style={{ paddingLeft: 6, position: "relative" }}
+        onClick={() => setTreeSelection({ kind: "root" })}
         onContextMenu={e => {
           e.preventDefault(); e.stopPropagation();
           setAddMenu(null);
@@ -1322,6 +1407,7 @@ export default function NoteDialog({ onClose, width, mode = "drawer" }: Props) {
   const noteHeader = (
     <div className="dialog-header">
       <h2 className="dialog-title">{i18nT("note.title")}</h2>
+      {headerActions}
       <button className="dialog-x" onClick={onClose}>✕</button>
     </div>
   );

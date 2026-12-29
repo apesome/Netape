@@ -17,6 +17,7 @@ import ServerStatsBar from "./components/ServerStatsBar";
 import SystemSidebar from "./components/SystemSidebar";
 import SshConnectingOverlay from "./components/SshConnectingOverlay";
 import SftpView from "./components/SftpView";
+import MonitorWorkspace from "./components/MonitorWorkspace";
 import WelcomeTab from "./components/WelcomeTab";
 import HostDialog from "./components/HostDialog";
 import NameDialog from "./components/NameDialog";
@@ -29,6 +30,7 @@ import { updateRightDrawer, type RightDrawer, type RightDrawers } from "./rightD
 import NewGroupDialog from "./components/NewGroupDialog";
 import NewTerminalDialog from "./components/NewTerminalDialog";
 import PaneSendBar from "./components/PaneSendBar";
+import DrawerControls, { type DrawerSide } from "./components/DrawerControls";
 import KeyboardInteractiveDialog from "./components/KeyboardInteractiveDialog";
 import SshHostKeyDialog from "./components/SshHostKeyDialog";
 import { loadShortcuts, matchesShortcut, type Shortcut } from "./appShortcuts";
@@ -38,7 +40,8 @@ import GlobalTooltip from "./components/Tooltip";
 import GlobalToast, { toast } from "./components/Toast";
 import ConfirmDialog, { useConfirm } from "./components/ConfirmDialog";
 import { DEFAULT_SERIAL_SETTINGS, type Host, type TerminalSettings, type SftpSettings, type KeywordHighlight } from "./types";
-import { getProtocol, setInstalledPluginProtocols, type TerminalTransport } from "./protocols";
+import { getProtocol, setInstalledPluginProtocols, useAvailableProtocols, type TerminalTransport } from "./protocols";
+import { resolveHostProtocol } from "./hostProtocolFilter";
 import { setLang, t as i18nT, useT } from "./i18n";
 import { startBackgroundAppUpdates } from "./appUpdater";
 
@@ -46,7 +49,7 @@ import { startBackgroundAppUpdates } from "./appUpdater";
 // Tab model
 // ---------------------------------------------------------------------------
 
-type TabKind = "welcome" | "local" | "ssh" | "sftp";
+type TabKind = "welcome" | "local" | "ssh" | "sftp" | "monitor";
 type SplitDirection = "H" | "V"; // H = two columns, V = two rows
 const MAX_TERMINAL_PANES = 9;
 
@@ -80,6 +83,7 @@ const canSplitHost = (host: Host) => {
 const uid = () => `tab-${crypto.randomUUID()}`;
 const WELCOME_ID  = "welcome";
 const SFTP_PIN_ID = "sftp-pinned";
+const MONITOR_TAB_ID = "monitor-pinned";
 
 const translatedTabTitle = (tab: Tab, translate: typeof import("./i18n").t) =>
   tab.titleKey ? translate(tab.titleKey) : tab.title;
@@ -167,6 +171,12 @@ const TbSftp = () => (
     <path d="M5 10.5V3M2.5 5.5L5 3L7.5 5.5"/><path d="M11 5.5V13M8.5 10.5L11 13L13.5 10.5"/>
   </svg>
 );
+const TbMonitor = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M5 14h6M8 11v3"/>
+    <path d="M4 8.2l2.2-2.2 1.7 1.5 2.8-2.8"/>
+  </svg>
+);
 const TbSettings = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
     <path fillRule="evenodd" clipRule="evenodd" d="M3.22655 4.36961C2.92233 4.76924 2.66735 5.20781 2.47037 5.67626L3.30992 7.0943C3.6406 7.65283 3.6406 8.34718 3.30992 8.9057L2.47037 10.3237C2.66736 10.7922 2.92233 11.2308 3.22656 11.6304L4.87261 11.6124C5.52165 11.6053 6.12297 11.9524 6.44133 12.5181L7.24899 13.953C7.49593 13.984 7.74792 14 8.00408 14C8.2602 14 8.51214 13.984 8.75904 13.9531L9.56671 12.5181C9.88507 11.9524 10.4864 11.6053 11.1354 11.6124L12.7816 11.6304C13.0858 11.2308 13.3408 10.7923 13.5377 10.3239L12.6981 8.9057C12.3674 8.34718 12.3674 7.65283 12.6981 7.0943L13.5377 5.67613C13.3408 5.20773 13.0858 4.76921 12.7816 4.36961L11.1354 4.38764C10.4864 4.39475 9.88507 4.04758 9.56671 3.48194L8.75904 2.04693C8.51214 2.01599 8.2602 2 8.00408 2C7.74792 2 7.49594 2.016 7.24899 2.04695L6.44133 3.48194C6.12297 4.04758 5.52165 4.39475 4.87261 4.38764L3.22655 4.36961ZM10.655 8.00001C10.655 9.46412 9.46811 10.651 8.004 10.651C6.5399 10.651 5.353 9.46412 5.353 8.00001C5.353 6.53591 6.5399 5.34902 8.004 5.34902C9.46811 5.34902 10.655 6.53591 10.655 8.00001ZM4.88356 3.3877C5.16752 3.39081 5.4306 3.23892 5.56988 2.99146L6.43817 1.44875C6.54914 1.25159 6.7401 1.1101 6.96387 1.07676C7.30327 1.0262 7.65062 1 8.00408 1C8.3575 1 8.7048 1.02619 9.04414 1.07674C9.26792 1.11007 9.45889 1.25157 9.56986 1.44873L10.4382 2.99146C10.5774 3.23892 10.8405 3.39081 11.1245 3.3877L12.8938 3.36832C13.1196 3.36585 13.3372 3.46012 13.4781 3.63661C13.9099 4.17766 14.2632 4.78416 14.5207 5.43884C14.6034 5.6491 14.5763 5.88489 14.4612 6.07931L13.5586 7.60376C13.4139 7.84811 13.4139 8.15189 13.5586 8.39625L14.4612 9.92069C14.5763 10.1151 14.6034 10.3509 14.5207 10.5612C14.2632 11.2158 13.9099 11.8223 13.4781 12.3634C13.3372 12.5399 13.1196 12.6342 12.8938 12.6317L11.1245 12.6123C10.8405 12.6092 10.5774 12.7611 10.4382 13.0085L9.56986 14.5513C9.45889 14.7484 9.26792 14.8899 9.04414 14.9233C8.7048 14.9738 8.3575 15 8.00408 15C7.65062 15 7.30327 14.9738 6.96387 14.9232C6.7401 14.8899 6.54914 14.7484 6.43817 14.5512L5.56988 13.0085C5.4306 12.7611 5.16752 12.6092 4.88356 12.6123L3.1144 12.6317C2.8886 12.6342 2.67096 12.5399 2.5301 12.3634C2.09822 11.8223 1.74489 11.2158 1.48738 10.561C1.40469 10.3508 1.43184 10.115 1.54695 9.92057L2.44942 8.39625C2.5941 8.15189 2.5941 7.84811 2.44942 7.60376L1.54695 6.07944C1.43184 5.88502 1.40469 5.64924 1.48738 5.43898C1.74489 4.78425 2.09822 4.1777 2.53009 3.63661C2.67096 3.46012 2.8886 3.36585 3.1144 3.36832L4.88356 3.3877ZM9.655 8.00001C9.655 8.91183 8.91582 9.65101 8.004 9.65101C7.09218 9.65101 6.353 8.91183 6.353 8.00001C6.353 7.08819 7.09218 6.34902 8.004 6.34902C8.91582 6.34902 9.655 7.08819 9.655 8.00001Z"/>
@@ -247,9 +257,11 @@ const DEFAULT_SFTP_SETTINGS: SftpSettings = {
 function SysbarResizer({
   sysbarWidth,
   onWidthChange,
+  side,
 }: {
   sysbarWidth: number;
   onWidthChange: (w: number) => void;
+  side: DrawerSide;
 }) {
   const [dragging, setDragging] = useState(false);
 
@@ -260,8 +272,8 @@ function SysbarResizer({
     setDragging(true);
 
     const onMove = (ev: MouseEvent) => {
-      const delta = startX - ev.clientX; // drag left = widen sidebar
-      onWidthChange(Math.max(220, Math.min(700, startW + delta)));
+      const delta = side === "left" ? ev.clientX - startX : startX - ev.clientX;
+      onWidthChange(Math.max(360, Math.min(960, startW + delta)));
     };
     const onUp = () => {
       setDragging(false);
@@ -291,9 +303,11 @@ function SysbarResizer({
 function NoteDrawerResizer({
   width,
   onWidthChange,
+  side,
 }: {
   width: number;
   onWidthChange: (w: number) => void;
+  side: DrawerSide;
 }) {
   const [dragging, setDragging] = useState(false);
 
@@ -304,7 +318,7 @@ function NoteDrawerResizer({
     setDragging(true);
 
     const onMove = (ev: MouseEvent) => {
-      const delta = startX - ev.clientX; // drag left = widen panel
+      const delta = side === "left" ? ev.clientX - startX : startX - ev.clientX;
       onWidthChange(Math.max(320, Math.min(900, startW + delta)));
     };
     const onUp = () => {
@@ -331,9 +345,11 @@ function NoteDrawerResizer({
 function HostDrawerResizer({
   width,
   onWidthChange,
+  side,
 }: {
   width: number;
   onWidthChange: (w: number) => void;
+  side: DrawerSide;
 }) {
   const [dragging, setDragging] = useState(false);
 
@@ -344,7 +360,7 @@ function HostDrawerResizer({
     setDragging(true);
 
     const onMove = (ev: MouseEvent) => {
-      const delta = startX - ev.clientX;
+      const delta = side === "left" ? ev.clientX - startX : startX - ev.clientX;
       onWidthChange(Math.max(360, Math.min(960, startW + delta)));
     };
     const onUp = () => {
@@ -532,18 +548,36 @@ export default function App() {
   const [rightDrawers, setRightDrawers] = useState<RightDrawers>({});
   const [aiTabs, setAiTabs] = useState<Set<string>>(new Set());
   const [aiWidth, setAiWidth] = useState(460);
+  const [drawerSide, setDrawerSide] = useState<DrawerSide>("right");
+  const [drawerMaximized, setDrawerMaximized] = useState(false);
+  const toggleDrawerSide = useCallback(() => {
+    setDrawerSide(side => side === "right" ? "left" : "right");
+  }, []);
+  const toggleDrawerMaximized = useCallback(() => {
+    setDrawerMaximized(maximized => !maximized);
+  }, []);
   const toggleAi = (tabId: string) => {
+    setDrawerMaximized(false);
     setAiTabs(previous => new Set(previous).add(tabId));
     setRightDrawers(previous => updateRightDrawer(previous, tabId, "ai", true));
   };
   const openRightDrawer = useCallback((tabId: string, drawer: RightDrawer, toggle = false) => {
+    setDrawerMaximized(false);
     setRightDrawers(previous => updateRightDrawer(previous, tabId, drawer, toggle));
   }, []);
   const closeRightDrawer = useCallback((tabId: string) => {
+    setDrawerMaximized(false);
     setRightDrawers(previous => updateRightDrawer(previous, tabId, null));
   }, []);
-  const [sysbarWidth,   setSysbarWidth]  = useState(420);
-  const [statsBarVisibleByTab, setStatsBarVisibleByTab] = useState<Record<string, boolean>>({});
+  const renderDrawerControls = () => (
+    <DrawerControls
+      side={drawerSide}
+      maximized={drawerMaximized}
+      onToggleSide={toggleDrawerSide}
+      onToggleMaximize={toggleDrawerMaximized}
+    />
+  );
+  const [sysbarWidth,   setSysbarWidth]  = useState(460);
 
   // Per-tab search state
   type FindApi = { findNext: (q: string) => void; findPrev: (q: string) => void; clearHighlight: () => void };
@@ -566,6 +600,7 @@ export default function App() {
     { id: WELCOME_ID, kind: "welcome", title: "Home", titleKey: "app.tab.home" },
   ]);
   const [activeId, setActiveId] = useState(WELCOME_ID);
+  useEffect(() => { setDrawerMaximized(false); }, [activeId]);
 
   // Recently-active tab stack (MRU) so closing the active tab jumps back to the
   // previously-viewed one, like browsers/IDEs do. Maintained by the effect below.
@@ -617,6 +652,9 @@ export default function App() {
   // Hosts
   const [hosts, setHosts] = useState<Host[]>([]);
   const workspaceLoaded = useRef(false);
+  const connectTerminalRef = useRef<(tabId: string, host: Host, transport?: TerminalTransport) => Promise<boolean>>(
+    () => Promise.resolve(false),
+  );
   const [hostsVersion, setHostsVersion] = useState(0);
 
   // Terminal settings (loaded from store)
@@ -699,6 +737,8 @@ export default function App() {
   const noteDrawerTabIds = new Set(Object.keys(rightDrawers).filter(id => rightDrawers[id] === "notes"));
   const [noteModalTabId, setNoteModalTabId] = useState<string | null>(null);
   const [noteDrawerWidth, setNoteDrawerWidth] = useState(460);
+  const [noteSidebarWidth, setNoteSidebarWidth] = useState(160);
+  const [noteSidebarCollapsed, setNoteSidebarCollapsed] = useState(true);
 
   useEffect(() => {
     const tabIds = new Set(tabs.map(tab => tab.id));
@@ -735,6 +775,13 @@ export default function App() {
 
   // Connection error toast (for unsupported protocols, etc.)
   const [connectError, setConnectError] = useState<string | null>(null);
+  const [hostProtocol, setHostProtocol] = useState("SSH");
+  const availableProtocols = useAvailableProtocols();
+
+  useEffect(() => {
+    const resolved = resolveHostProtocol(hostProtocol, availableProtocols);
+    if (resolved !== hostProtocol) setHostProtocol(resolved);
+  }, [availableProtocols, hostProtocol]);
 
   // SFTP auto-connect (triggered when switching to transfer tab from a terminal)
   const [sftpAutoConnect, setSftpAutoConnect] = useState<{
@@ -774,7 +821,7 @@ export default function App() {
               kind: plan.kind, transport: plan.kind === "ssh" ? plan.transport : undefined,
               titleKey: entry.titleKey === "app.tab.localTerminal" ? entry.titleKey : undefined,
               split: parent ? { parentId: parent.id, direction: entry.split.direction } : undefined,
-              restored: true,
+              restored: plan.kind === "local",
             });
           }
           const sizes = Object.fromEntries(restored.flatMap(tab => {
@@ -784,6 +831,15 @@ export default function App() {
           setSplitSizes(sizes);
           setTabs(previous => [...previous, ...restored]);
           if (restored.some(tab => tab.id === saved.activeId && !tab.split)) setActiveId(saved.activeId);
+          const reconnectable = restored.filter(tab => tab.kind === "ssh" && tab.host);
+          if (reconnectable.length) {
+            window.setTimeout(() => {
+              for (const tab of reconnectable) {
+                if (!tabsRef.current.some(current => current.id === tab.id)) continue;
+                void connectTerminalRef.current(tab.id, tab.host!, tab.transport);
+              }
+            }, 0);
+          }
         } catch { /* A missing or invalid snapshot does not prevent startup. */ }
       }
     } catch { /**/ }
@@ -1498,6 +1554,7 @@ export default function App() {
     }
     return transport === "telnet" ? connectTelnet(tabId, host) : connectSsh(tabId, host);
   }, [connectTransport, connectSsh, connectTelnet]);
+  connectTerminalRef.current = connectTerminal;
 
   // Auto-reconnect on session drop: up to 3 attempts with 1 s / 2 s / 3 s
   // delays.  Shows the connecting overlay while retrying; after 3 failures the
@@ -1811,13 +1868,10 @@ export default function App() {
 
     // Auto-connect only when coming from a connected SSH terminal (not telnet)
     if (current?.kind === "ssh" && (current.transport ?? "ssh") === "ssh" && current.host && current.sessionId) {
-      // OSC-7 / submitted-command tracking provides the interactive shell's CWD.
-      // A separate exec channel's pwd is only a fallback to the login home.
-      let startDir = termCwds.current.get(current.id) ?? "";
-      if (!startDir) {
-        try { startDir = await invoke<string>("ssh_get_cwd", { sessionId: current.sessionId }); }
-        catch { /* leave empty — handleAutoConnect will use defaultDir or "/" */ }
-      }
+      // OSC-7 / submitted-command tracking usually already has the shell CWD.
+      // The transfer view falls back to ssh_get_cwd without delaying its
+      // connecting animation.
+      const startDir = termCwds.current.get(current.id) ?? "";
       setSftpAutoConnect({ host: current.host, sessionId: current.sessionId, startDir, nonce: Date.now() });
     }
   }, [activeId, tabs, sftpSettings.pinTab]);
@@ -1831,11 +1885,19 @@ export default function App() {
       activateSftpTab();
       return;
     }
+    if (id === "monitor") {
+      setTabs(previous => previous.find(tab => tab.id === MONITOR_TAB_ID)
+        ? previous
+        : [...previous, { id: MONITOR_TAB_ID, kind: "monitor", title: "Monitoring", titleKey: "app.tab.monitor" }]);
+      setActiveId(MONITOR_TAB_ID);
+      return;
+    }
   };
 
   const TOOLBAR_ACTIONS: ToolAction[] = [
     { id: "sftp",     icon: <TbSftp />,     title: t("app.toolbar.sftp") },
     { id: "note",     icon: <TbNote />,     title: t("app.toolbar.notes") },
+    { id: "monitor",  icon: <TbMonitor />,  title: t("app.toolbar.monitor") },
     { id: "settings", icon: <TbSettings />, title: t("app.toolbar.settings") },
   ];
 
@@ -1844,6 +1906,13 @@ export default function App() {
   // ---------------------------------------------------------------------------
 
   function renderTerminal(tab: Tab) {
+    if (tab.kind === "monitor") {
+      const connectedSessions = Object.fromEntries(
+        tabs.filter(item => item.kind === "ssh" && item.host && item.sessionId && !item.disconnected)
+          .map(item => [item.host!.id, item.sessionId!]),
+      );
+      return <MonitorWorkspace hosts={hosts} connectedSessions={connectedSessions}/>;
+    }
     if (tab.kind === "welcome") {
       // Fence layout: blank logo page instead of full WelcomeTab
       if (layoutMode === "Fence") {
@@ -1857,6 +1926,8 @@ export default function App() {
       return (
               <WelcomeTab
                 hosts={hosts}
+                protocol={hostProtocol}
+                onProtocolChange={setHostProtocol}
                 layoutMode={layoutMode}
                 onOpenHost={openHost}
                 onNewHost={openNewHost}
@@ -1900,6 +1971,8 @@ export default function App() {
         sessionId={tab.sessionId}
         hostname={tab.host?.name || tab.host?.host}
         hosts={hosts}
+        hostProtocol={hostProtocol}
+        onHostProtocolChange={setHostProtocol}
         sftpSettings={sftpSettings}
         autoConnect={tab.id === SFTP_PIN_ID ? sftpAutoConnect : null}
         onAutoConnectDone={onAutoConnectDoneCb}
@@ -1924,12 +1997,11 @@ export default function App() {
       };
       const sysOpen = rightDrawers[tab.id] === "monitor" && (tab.transport ?? "ssh") === "ssh";
       return (
-        <div style={{ display: "flex", width: "100%", height: "100%" }}>
+        <div className={"ssh-terminal-frame drawer-side-" + drawerSide + (sysOpen && drawerMaximized ? " drawer-fullscreen" : "")}>
           {/* Main column: terminal fills full height, stats bar floats on top */}
-          <div style={{ position: "relative", flex: 1, minWidth: 0, minHeight: 0 }}>
+          <div className="terminal-main">
             <SshTerminalView
               sessionId={tab.sessionId}
-              statsBarVisible={statsBarVisibleByTab[tab.id] ?? false}
               settings={termSettings}
               highlights={highlights}
               onRegister={(api) => termApis.current.set(tab.id, api)}
@@ -1950,15 +2022,10 @@ export default function App() {
             <ServerStatsBar
               sessionId={tab.sessionId}
               host={tab.host}
-              transport={tab.transport}
               onSystem={!tab.split && (tab.transport ?? "ssh") === "ssh" ? () => openRightDrawer(tab.id, "monitor", true) : undefined}
               systemOpen={sysOpen}
-              onProperties={tab.split ? undefined : () => { void handleTabAction(tab.id, "properties"); }}
-              propertiesOpen={rightDrawers[tab.id] === "properties"}
               onAi={tab.split ? undefined : () => toggleAi(tab.id)}
               aiOpen={rightDrawers[tab.id] === "ai"}
-              barVisible={statsBarVisibleByTab[tab.id] ?? false}
-              onBarVisibleChange={(visible) => setStatsBarVisibleByTab(p => ({ ...p, [tab.id]: visible }))}
               searchOpen={tabSearchOpen[tab.id] ?? false}
               searchQuery={tabSearchQuery[tab.id] ?? ""}
               onSearchToggle={tab.transport !== "telnet" ? () => {
@@ -1996,11 +2063,12 @@ export default function App() {
           {/* System sidebar + drag handle */}
           {sysOpen && (
             <>
-              <SysbarResizer sysbarWidth={sysbarWidth} onWidthChange={setSysbarWidth} />
+              <SysbarResizer sysbarWidth={sysbarWidth} onWidthChange={setSysbarWidth} side={drawerSide} />
               <SystemSidebar
                 sessionId={tab.sessionId}
                 onClose={() => closeRightDrawer(tab.id)}
                 width={sysbarWidth}
+                headerActions={renderDrawerControls()}
               />
             </>
           )}
@@ -2014,6 +2082,9 @@ export default function App() {
   // Render
   // ---------------------------------------------------------------------------
 
+  const activeDrawerKind = rightDrawers[activeId] ?? null;
+  const externalDrawerMaximized = drawerMaximized && activeDrawerKind !== null && activeDrawerKind !== "monitor";
+
   return (
     <div className={`netape-app${isFullscreen ? " app-fullscreen" : ""}${isMac ? " app-macos" : ""}`}>
       <GlobalTooltip />
@@ -2024,6 +2095,8 @@ export default function App() {
         <>
           <Sidebar
             hosts={hosts}
+            protocol={hostProtocol}
+            onProtocolChange={setHostProtocol}
             onToggle={toggleSidebar}
             onOpenHost={openHost}
             onEditHost={openEditHost}
@@ -2138,7 +2211,7 @@ export default function App() {
                 data-tooltip={translatedTabTitle(tab, t)}
               >
                 <span className="tab-icon">
-                  {tab.id === WELCOME_ID ? "⌂" : tab.kind === "sftp" ? <TabSftpIcon /> : <TerminalWindowIcon />}
+                  {tab.id === WELCOME_ID ? "⌂" : tab.kind === "monitor" ? <TbMonitor /> : tab.kind === "sftp" ? <TabSftpIcon /> : <TerminalWindowIcon />}
                 </span>
                 <span className="tab-title">{translatedTabTitle(tab, t)}</span>
                 {(splitPanes.get(tab.id)?.length ?? 0) > 1 ? (
@@ -2207,7 +2280,7 @@ export default function App() {
                   }}
                 >
                   <span className="tab-icon">
-                    {tab.id === WELCOME_ID ? "⌂" : tab.kind === "sftp" ? <TabSftpIcon /> : <TerminalWindowIcon />}
+                    {tab.id === WELCOME_ID ? "⌂" : tab.kind === "monitor" ? <TbMonitor /> : tab.kind === "sftp" ? <TabSftpIcon /> : <TerminalWindowIcon />}
                   </span>
                   <span className="tab-dropdown-title">{translatedTabTitle(tab, t)}</span>
                   {hiddenTabIds.has(tab.id) && <span className="tab-hidden-dot" />}
@@ -2264,7 +2337,7 @@ export default function App() {
         </div>
 
         {/* ── Content ─────────────────────────────────────────── */}
-        <div className="content-with-note">
+        <div className={"content-with-note drawer-side-" + drawerSide + (externalDrawerMaximized ? " drawer-fullscreen" : "")}>
         <main className="content">
           {tabs.filter(tab => !tab.split).map((tab) => {
             const secondary = splitPanes.get(tab.id) ?? [];
@@ -2321,26 +2394,28 @@ export default function App() {
         {tabs.filter(tab => aiTabs.has(tab.id)).map(tab => {
           const visible = tab.id === activeId && rightDrawers[tab.id] === "ai";
           return <div key={`ai:${tab.id}`} style={{display:visible?"contents":"none"}}>
-            <HostDrawerResizer width={aiWidth} onWidthChange={setAiWidth}/>
+            <HostDrawerResizer width={aiWidth} onWidthChange={setAiWidth} side={drawerSide}/>
             <Suspense fallback={<aside className="ai-panel" style={{width:aiWidth}}/>}><AiPanel tabId={tab.id} scope={tab.host ? `host:${tab.host.id}` : `local:${tab.protocol ?? "Local"}`}
               title={translatedTabTitle(tab,t)} protocol={tab.transport === "telnet" ? "Telnet" : tab.protocol ?? (tab.kind === "local" ? "Local" : "SSH")}
               sessionId={tab.kind === "local" ? `${tab.id}:${tab.terminalGeneration ?? 0}` : tab.sessionId} connected={tab.kind === "local" || (!!tab.sessionId && !tab.disconnected)} visible={visible} width={aiWidth}
               getTerminal={() => termApis.current.get(tab.id)} getCwd={() => termCwds.current.get(tab.id) ?? ""}
-              onClose={() => closeRightDrawer(tab.id)} onSettings={() => {setSettingsInitialSection("ai");setShowSettings(true);}}/></Suspense>
+              onClose={() => closeRightDrawer(tab.id)} onSettings={() => {setSettingsInitialSection("ai");setShowSettings(true);}}
+              headerActions={renderDrawerControls()}/></Suspense>
           </div>;
         })}
         {rightDrawers[activeId] === "properties" && (() => {
           const tab = tabs.find(item => item.id === activeId);
           return tab ? <>
-            <HostDrawerResizer width={hostDrawerWidth} onWidthChange={setHostDrawerWidth}/>
+            <HostDrawerResizer width={hostDrawerWidth} onWidthChange={setHostDrawerWidth} side={drawerSide}/>
             <TerminalProperties key={tab.id} title={translatedTabTitle(tab, t)} protocol={tab.protocol ?? (tab.kind === "local" ? "Local" : "SSH")}
               hosts={hosts} localShell={tab.kind === "local" ? termSettings.localShell : undefined}
-              host={tab.host} sessionId={tab.sessionId} width={hostDrawerWidth} onClose={() => closeRightDrawer(activeId)}/>
+              host={tab.host} sessionId={tab.sessionId} width={hostDrawerWidth} onClose={() => closeRightDrawer(activeId)}
+              headerActions={renderDrawerControls()}/>
           </> : null;
         })()}
         {showHostDialog && hostDialogMode === "drawer" && hostDrawerTabId === activeId && rightDrawers[activeId] === "host" && (
           <>
-            <HostDrawerResizer width={hostDrawerWidth} onWidthChange={setHostDrawerWidth} />
+            <HostDrawerResizer width={hostDrawerWidth} onWidthChange={setHostDrawerWidth} side={drawerSide} />
             <HostDialog
               key={hostDialogSeed?.id}
               host={hostDialogSeed}
@@ -2348,6 +2423,7 @@ export default function App() {
               mode="drawer"
               drawerWidth={hostDrawerWidth}
               initialProtocol={!hostDialogSeed?.createDate ? newHostProtocol : undefined}
+              headerActions={renderDrawerControls()}
               onSave={handleHostSaved}
               onClose={() => {
                 closeRightDrawer(activeId);
@@ -2360,9 +2436,12 @@ export default function App() {
         )}
         {noteDrawerTabIds.has(activeId) && (
           <div className="note-drawer-group">
-            <NoteDrawerResizer width={noteDrawerWidth} onWidthChange={setNoteDrawerWidth} />
+            <NoteDrawerResizer width={noteDrawerWidth} onWidthChange={setNoteDrawerWidth} side={drawerSide} />
             <div className="note-drawer-slot">
-              <NoteDialog width={noteDrawerWidth} onClose={() => closeRightDrawer(activeId)} />
+              <NoteDialog width={noteDrawerWidth} onClose={() => closeRightDrawer(activeId)}
+                sidebarWidth={noteSidebarWidth} onSidebarWidthChange={setNoteSidebarWidth}
+                sidebarCollapsed={noteSidebarCollapsed} onSidebarCollapsedChange={setNoteSidebarCollapsed}
+                headerActions={renderDrawerControls()} />
             </div>
           </div>
         )}
@@ -2408,6 +2487,8 @@ export default function App() {
       {newTermOpen && (
         <NewTerminalDialog
           hosts={hosts}
+          protocol={hostProtocol}
+          onProtocolChange={setHostProtocol}
           onPickHost={(h) => { setNewTermOpen(false); openHost(h); }}
           onNewHost={() => { setNewTermOpen(false); openNewHost(undefined, "SSH"); }}
           onLocalTerminal={() => { setNewTermOpen(false); openLocalTerminal(); }}
@@ -2416,6 +2497,8 @@ export default function App() {
       )}
       {splitPickerId && <NewTerminalDialog
         hosts={hosts}
+        protocol={hostProtocol}
+        onProtocolChange={setHostProtocol}
         treeCanPick={canSplitHost}
         title={t("tabMenu.splitHost")}
         onPickHost={host => openSplitHost(splitPickerId, host)}

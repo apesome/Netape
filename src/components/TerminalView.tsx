@@ -10,6 +10,7 @@ import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { writeText, readText } from "@tauri-apps/plugin-clipboard-manager";
 import type { TerminalSettings, KeywordHighlight } from "../types";
 import { t as i18nT, useT } from "../i18n";
+import { installImeShiftCommit } from "../terminalIme";
 
 const TERM_THEME_DARK = {
   background: "#1e2230", foreground: "#cdd6f4", cursor: "#89b4fa", cursorAccent: "#1e2230",
@@ -21,7 +22,7 @@ const TERM_THEME_DARK = {
   brightCyan: "#89dceb", brightWhite: "#a6adc8",
 };
 const TERM_THEME_LIGHT = {
-  background: "#eff1f5", foreground: "#4c4f69", cursor: "#1e66f5", cursorAccent: "#eff1f5",
+  background: "#ffffff", foreground: "#4c4f69", cursor: "#1e66f5", cursorAccent: "#ffffff",
   selectionBackground: "rgba(30,102,245,0.20)",
   black: "#5c5f77", red: "#d20f39", green: "#40a02b", yellow: "#df8e1d",
   blue: "#1e66f5", magenta: "#ea76cb", cyan: "#179299", white: "#acb0be",
@@ -77,7 +78,17 @@ function hexToAnsi(hex: string, bg = false): string {
   return bg ? `\x1b[48;2;${r};${g};${b}m` : `\x1b[38;2;${r};${g};${b}m`;
 }
 
-function applyHighlights(text: string, rules: KeywordHighlight[]): string {
+function blendHighlightBackground(hex: string, theme: "dark" | "light"): string {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+  const base = theme === "light" ? [255, 255, 255] : [30, 34, 48];
+  const rgb = [1, 3, 5].map((offset, index) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16);
+    return Math.round(base[index] + (value - base[index]) * 0.18);
+  });
+  return `#${rgb.map(value => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function applyHighlights(text: string, rules: KeywordHighlight[], uiTheme: "dark" | "light"): string {
   if (!rules.length) return text;
   let result = text;
   for (const r of rules) {
@@ -86,7 +97,7 @@ function applyHighlights(text: string, rules: KeywordHighlight[]): string {
       const flags = r.matchCase ? "g" : "gi";
       const pat = new RegExp(r.regex ? r.keyword : escapeRegExp(r.keyword), flags);
       const fg = hexToAnsi(r.textColor);
-      const bg = r.bgColor ? hexToAnsi(r.bgColor, true) : "";
+      const bg = r.bgColor ? hexToAnsi(blendHighlightBackground(r.bgColor, uiTheme), true) : "";
       const bold = r.bold ? "\x1b[1m" : "";
       result = result.replace(pat, `${fg}${bg}${bold}$&\x1b[0m`);
     } catch { /* invalid regex */ }
@@ -111,13 +122,23 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const highlightsRef = useRef(highlights);
+  const uiThemeRef = useRef(uiTheme);
   const isLoggingRef = useRef(false);
   const logBufferRef = useRef<string[]>([]);
 
   useEffect(() => {
+    uiThemeRef.current = uiTheme;
     if (!termRef.current) return;
     termRef.current.options.theme = uiTheme === "light" ? TERM_THEME_LIGHT : TERM_THEME_DARK;
   }, [uiTheme]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.cursorStyle = (settings?.cursorStyle?.toLowerCase() ?? "block") as
+      "block" | "bar" | "underline";
+    term.options.cursorBlink = settings?.cursorBlink ?? true;
+  }, [settings?.cursorStyle, settings?.cursorBlink]);
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [showSearch, setShowSearch] = useState(false);
@@ -175,7 +196,7 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
       "block" | "bar" | "underline";
 
     const term = new Terminal({
-      lineHeight: 1.2,
+      lineHeight: 1.3,
       fontFamily: font,
       fontSize,
       cursorBlink: settings?.cursorBlink ?? true,
@@ -204,7 +225,9 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
     term.open(container);
     // Small delay to let xterm measure the container
     requestAnimationFrame(() => {
-      try { fit.fit(); } catch { /**/ }
+      if (container.clientWidth > 0 && container.clientHeight > 0) {
+        try { fit.fit(); } catch { /**/ }
+      }
     });
 
     // Intercept Ctrl+F inside xterm to open find bar
@@ -246,7 +269,7 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
         const h = highlightsRef.current;
         if (h.length) {
           const text = new TextDecoder().decode(bytes);
-          const processed = applyHighlights(text, h);
+          const processed = applyHighlights(text, h, uiThemeRef.current);
           term.write(processed);
           if (isLoggingRef.current) logBufferRef.current.push(text);
         } else {
@@ -264,7 +287,10 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
       if (disposed) { unlistenExit(); return; }
 
       // Fit before measuring rows/cols so PTY gets the right initial size
-      try { fitRef.current?.fit(); } catch { /**/ }
+      const terminalContainer = containerRef.current;
+      if (terminalContainer && terminalContainer.clientWidth > 0 && terminalContainer.clientHeight > 0) {
+        try { fitRef.current?.fit(); } catch { /**/ }
+      }
 
       try {
         await invoke("terminal_create", {
@@ -307,7 +333,12 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
     });
 
     // Input → backend PTY
+    const helperTextarea = container.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+    const imeGuard = helperTextarea ? installImeShiftCommit(helperTextarea, text => {
+      invoke("terminal_write", { sessionId, data: text }).catch(() => {});
+    }) : null;
     const dataSub = term.onData((data) => {
+      imeGuard?.noteTerminalData(data);
       invoke("terminal_write", { sessionId, data }).catch((e) => {
         termRef.current?.write(`\r\n\x1b[1;31m[write error: ${e}]\x1b[0m\r\n`);
       });
@@ -376,6 +407,7 @@ export default function TerminalView({ sessionId, settings, highlights = [], onR
       mo?.disconnect();
       selSub.dispose();
       dataSub.dispose();
+      imeGuard?.dispose();
       container.removeEventListener("contextmenu", onCtx);
       container.removeEventListener("wheel", onWheel);
       unlistenOutput?.();

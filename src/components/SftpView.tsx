@@ -12,6 +12,7 @@ import { ROOT_ID as TREE_ROOT, useTreeExpanded, toggleExpanded } from "../store/
 import CustomSelect from "./CustomSelect";
 import { folderBelongsToProtocol } from "../hostTreeProtocol";
 import { syncTransferTimings, transferElapsed, type TransferClock } from "../transferTiming";
+import { resolveTransferProtocol } from "../hostProtocolFilter";
 
 const TransferChevron = ({ expanded }: { expanded: boolean }) => (
   <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -651,16 +652,30 @@ function fmtElapsed(ms: number): string {
 // FilePane
 // ---------------------------------------------------------------------------
 
-function HostSelectionPage({ hosts, connecting, onConnect }: {
-  hosts: Host[]; connecting: string | null; onConnect: (host: Host) => void;
+function HostConnectingPage({ host }: { host?: Host }) {
+  const label = host?.name || host?.host;
+  return (
+    <div className="sftp-connect-state" role="status" aria-live="polite">
+      <span className="sftp-connect-spinner" aria-hidden="true"/>
+      <span className="sftp-connect-title">{i18nT("sftp.connecting")}</span>
+      {label && <span className="sftp-connect-host">{label}</span>}
+    </div>
+  );
+}
+
+function HostSelectionPage({ hosts, connecting, onConnect, preferredProtocol, onProtocolChange }: {
+  hosts: Host[];
+  connecting: string | null;
+  onConnect: (host: Host) => void;
+  preferredProtocol: string;
+  onProtocolChange: (protocol: string) => void;
 }) {
   const t = useT();
   const protocols = useAvailableProtocols().filter(protocol => protocol.canTransfer);
   const [search, setSearch] = useState("");
-  const [protocol, setProtocol] = useState("SSH");
   const [protocolMenuOpen, setProtocolMenuOpen] = useState(false);
   const protocolMenuRef = useRef<HTMLDivElement>(null);
-  const activeProtocol = protocols.some(item => item.id === protocol) ? protocol : protocols[0]?.id ?? "SSH";
+  const activeProtocol = resolveTransferProtocol(preferredProtocol, protocols);
   const selectedProtocol = protocols.find(item => item.id === activeProtocol);
   useEffect(() => {
     if (!protocolMenuOpen) return;
@@ -685,7 +700,7 @@ function HostSelectionPage({ hosts, connecting, onConnect }: {
               {protocols.map(item => (
                 <button type="button" key={item.id}
                   className={`proto-prefix-drop-item${item.id === activeProtocol ? " active" : ""}`}
-                  onClick={() => { setProtocol(item.id); setProtocolMenuOpen(false); }}>
+                  onClick={() => { onProtocolChange(item.id); setProtocolMenuOpen(false); }}>
                   <span className="proto-drop-icon">{item.icon}</span>
                   <span>{t(item.filterLabelKey ?? item.filterLabel)}</span>
                 </button>
@@ -708,6 +723,8 @@ interface FilePaneProps {
   tabs:           PaneTab[];
   activeTabId:    string;
   colWidths:      ColWidths;
+  pickerProtocol: string;
+  onPickerProtocolChange: (protocol: string) => void;
   onTabActivate:  (id: string) => void;
   onTabClose:     (id: string) => void;
   onTabAdd:       (e: React.MouseEvent) => void;
@@ -739,7 +756,7 @@ interface FilePaneProps {
 }
 
 function FilePane({
-  tabs, activeTabId, colWidths,
+  tabs, activeTabId, colWidths, pickerProtocol, onPickerProtocolChange,
   onTabActivate, onTabClose, onTabAdd,
   onInputChange, onNavigate, onBack, onForward, onHome, onUp, onRefresh, onEditPath,
   onShowDrives, onToggleHidden, showHidden,
@@ -854,8 +871,11 @@ function FilePane({
         </div>
       </div>
 
-      {active?.selectingHost || !active ? (
+      {active?.selectingHost && connecting ? (
+        <HostConnectingPage host={hosts.find(host => host.id === connecting)}/>
+      ) : active?.selectingHost || !active ? (
         <HostSelectionPage key={active?.id ?? "empty"} hosts={hosts} connecting={connecting}
+          preferredProtocol={pickerProtocol} onProtocolChange={onPickerProtocolChange}
           onConnect={host => active && onConnectHost(host, active.id)}/>
       ) : (<>
       {/* ── Toolbar ── */}
@@ -1148,6 +1168,7 @@ const MemoFilePane = React.memo(FilePane, (a, b) =>
   a.tabs         === b.tabs         &&
   a.activeTabId  === b.activeTabId  &&
   a.colWidths    === b.colWidths    &&
+  a.pickerProtocol === b.pickerProtocol &&
   a.showHidden   === b.showHidden   &&
   a.isDragOver   === b.isDragOver   &&
   a.nativeIcons  === b.nativeIcons  &&
@@ -1164,10 +1185,22 @@ const DEFAULT_SFTP_SETTINGS: SftpSettings = {
   doubleClick: "Transfer", editCommand: "", preserveMtime: true, pinTab: false, defaultDir: "", clearDone: false,
 };
 
-function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts = [], sftpSettings = DEFAULT_SFTP_SETTINGS, autoConnect = null, onAutoConnectDone, connectHost = null }: {
+function SftpView({
+  sessionId: _sessionId,
+  hostname: _hostname,
+  hosts: propHosts = [],
+  hostProtocol = "SSH",
+  onHostProtocolChange = () => {},
+  sftpSettings = DEFAULT_SFTP_SETTINGS,
+  autoConnect = null,
+  onAutoConnectDone,
+  connectHost = null,
+}: {
   sessionId?:    string;
   hostname?:     string;
   hosts?:        Host[];
+  hostProtocol?: string;
+  onHostProtocolChange?: (protocol: string) => void;
   sftpSettings?: SftpSettings;
   autoConnect?:  { host: Host; sessionId: string; startDir: string; nonce: number } | null;
   onAutoConnectDone?: () => void;
@@ -1610,6 +1643,24 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
     }
   }, []);
 
+  /** Reserve and focus a right-pane tab so a pending connection shows its
+   * loading state immediately, including when other remote tabs already exist. */
+  const reserveRightSelection = useCallback((): PaneTab => {
+    const existing = rightTabsRef.current.find(tab =>
+      tab.selectingHost && !connectingTabsRef.current.has(tab.id));
+    if (existing) {
+      rightActiveRef.current = existing.id;
+      setRightActive(existing.id);
+      return existing;
+    }
+    const tab = makeHostSelectionTab();
+    rightTabsRef.current = [...rightTabsRef.current, tab];
+    rightActiveRef.current = tab.id;
+    setRightTabs(rightTabsRef.current);
+    setRightActive(tab.id);
+    return tab;
+  }, []);
+
   const handleHostConnect = async (host: Host, pane: "left" | "right", targetTabId?: string) => {
     const connectionKey = targetTabId ?? pane;
     if (connectingTabsRef.current.has(connectionKey)) return;
@@ -1671,10 +1722,11 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
 
   // Directly open a host (e.g. an FTP host) into the right pane.
   const connectHostNonce = useRef<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (connectHost?.host && connectHostNonce.current !== connectHost.nonce) {
       connectHostNonce.current = connectHost.nonce;
-      void handleHostConnect(connectHost.host, "right");
+      const target = reserveRightSelection();
+      void handleHostConnect(connectHost.host, "right", target.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectHost?.nonce]);
@@ -1683,14 +1735,12 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
   const handleAutoConnect = useCallback(async (host: Host, sessionId: string, startDir: string) => {
     // Reserve an unused selection tab so manual connections cannot race this
     // request. Existing remote connections are always preserved.
-    const target = rightTabsRef.current.find(tab => tab.selectingHost && !connectingTabsRef.current.has(tab.id));
-    if (target) {
-      connectingTabsRef.current.add(target.id);
-      setConnectingByTab(previous => ({ ...previous, [target.id]: host.id }));
-    }
+    const target = reserveRightSelection();
+    connectingTabsRef.current.add(target.id);
+    setConnectingByTab(previous => ({ ...previous, [target.id]: host.id }));
     try {
       const sftpId = await invoke<string>("sftp_open", { sessionId });
-      if (!mountedRef.current || (target && !rightTabsRef.current.some(tab => tab.id === target.id && tab.selectingHost))) {
+      if (!mountedRef.current || !rightTabsRef.current.some(tab => tab.id === target.id && tab.selectingHost)) {
         await invoke("sftp_close", { sftpId });
         return;
       }
@@ -1711,18 +1761,17 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
       try { homeDir = await invoke<string>("ssh_get_cwd", { sessionId }); } catch { /* stay at "/" */ }
       const startPath = startDir || sftpSettings.defaultDir || homeDir;
       const label     = host.name || host.host;
-      if (!mountedRef.current || (target && !rightTabsRef.current.some(tab => tab.id === target.id && tab.selectingHost))) {
+      if (!mountedRef.current || !rightTabsRef.current.some(tab => tab.id === target.id && tab.selectingHost)) {
         sftpStatusUnlisten.current.get(sftpId)?.();
         sftpStatusUnlisten.current.delete(sftpId);
         sftpSessions.current.delete(sftpId);
         await invoke("sftp_close", { sftpId });
         return;
       }
-      const tab = { ...makeTab(startPath, label, sftpId), ...(target ? { id: target.id } : {}),
+      const tab = { ...makeTab(startPath, label, sftpId), id: target.id,
         connected: true, hostId: host.id, homePath: homeDir };
-      const updateTabs = (previous: PaneTab[]) => target
-        ? previous.map(item => item.id === target.id ? tab : item)
-        : [...previous, tab];
+      const updateTabs = (previous: PaneTab[]) =>
+        previous.map(item => item.id === target.id ? tab : item);
       rightTabsRef.current = updateTabs(rightTabsRef.current);
       setRightTabs(updateTabs);
       setRightActive(tab.id);
@@ -1730,18 +1779,16 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
     } catch (err) {
       toast(i18nT("sftp.error.autoConnect", { error: String(err) }), "error", `${host.name || host.host}`);
     } finally {
-      if (target) {
-        connectingTabsRef.current.delete(target.id);
-        setConnectingByTab(previous => {
-          const next = { ...previous };
-          delete next[target.id];
-          return next;
-        });
-      }
+      connectingTabsRef.current.delete(target.id);
+      setConnectingByTab(previous => {
+        const next = { ...previous };
+        delete next[target.id];
+        return next;
+      });
     }
-  }, [sftpSettings.defaultDir, loadDir]);
+  }, [reserveRightSelection, sftpSettings.defaultDir, loadDir]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!autoConnect) return;
     handleAutoConnect(autoConnect.host, autoConnect.sessionId, autoConnect.startDir);
     onAutoConnectDone?.();
@@ -2547,6 +2594,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
         {/* Left pane */}
         <MemoFilePane
           tabs={leftTabs} activeTabId={leftActive} colWidths={leftColWidths}
+          pickerProtocol={hostProtocol} onPickerProtocolChange={onHostProtocolChange}
           onTabActivate={setLeftActive}
           onTabClose={id => closeTab(id, leftTabs, setLeftTabs, leftActive, setLeftActive)}
           onTabAdd={() => addHostSelection("left")}
@@ -2596,6 +2644,7 @@ function SftpView({ sessionId: _sessionId, hostname: _hostname, hosts: propHosts
         {/* Right pane */}
         <MemoFilePane
           tabs={rightTabs} activeTabId={rightActive} colWidths={rightColWidths}
+          pickerProtocol={hostProtocol} onPickerProtocolChange={onHostProtocolChange}
           onTabActivate={setRightActive}
           onTabClose={id => closeTab(id, rightTabs, setRightTabs, rightActive, setRightActive)}
           onTabAdd={() => addHostSelection("right")}

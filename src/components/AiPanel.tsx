@@ -16,7 +16,7 @@ import { aiNeedsApiKey } from "../aiProviders";
 interface Props {
   tabId: string; scope: string; title: string; protocol: string; sessionId?: string; connected: boolean;
   visible: boolean; width: number; getTerminal: () => TerminalApi | undefined; getCwd: () => string;
-  onClose: () => void; onSettings: () => void;
+  onClose: () => void; onSettings: () => void; headerActions?: ReactNode;
 }
 type ActionContext = { paste?: (code:string)=>void; run?: (code:string)=>void; busy:boolean };
 const Actions=createContext<ActionContext>({busy:false});
@@ -213,6 +213,7 @@ export default function AiPanel(props:Props){
       <button type="button" className={`ai-header-action${showHistory?" is-active":""}`} disabled={locked} onClick={()=>{setShowHistory(!showHistory);setHistoryQuery("");void loadHistory();}} aria-label={l("对话历史","Conversation history")} data-tooltip={l("对话历史","Conversation history")} aria-pressed={showHistory}><PanelIcon name="history"/></button>
       <button type="button" className="ai-header-action" disabled={locked} onClick={resetConversation} aria-label={l("新对话","New conversation")} data-tooltip={l("新对话","New conversation")}><PanelIcon name="new"/></button>
       <button type="button" className="ai-header-action" onClick={props.onSettings} aria-label={l("AI 设置","AI settings")} data-tooltip={l("AI 设置","AI settings")}><PanelIcon name="settings"/></button>
+      {props.headerActions}
       <button type="button" className="ai-header-action" onClick={props.onClose} aria-label={l("关闭 AI 助手","Close AI assistant")}><PanelIcon name="close"/></button>
     </div></header>
     <div className="ai-companion-session"><PanelIcon name="terminal"/><span title={`${props.title} · ${props.getCwd()}`}>{props.title}<small>{props.getCwd()||props.protocol}</small></span><span className={`ai-connection-state${props.connected?" is-connected":""}`}><i/>{props.connected?props.protocol:l("未连接","Disconnected")}</span></div>

@@ -35,6 +35,8 @@ const CrumbChevron = () => (
 
 interface Props {
   hosts: Host[];
+  protocol: string;
+  onProtocolChange: (protocol: string) => void;
   layoutMode?: "Fence" | "Screen" | "Grid";
   onOpenHost: (host: Host) => void;
   onNewHost: (parentId?: string, protocol?: string) => void;
@@ -50,6 +52,8 @@ interface Props {
 
 export default function WelcomeTab({
   hosts,
+  protocol,
+  onProtocolChange,
   layoutMode = "Screen",
   onOpenHost,
   onNewHost,
@@ -63,7 +67,7 @@ export default function WelcomeTab({
   const t = useT();
   const PROTO_OPTIONS = useAvailableProtocols().map((p) => ({ value: p.id, icon: p.icon, label: t(p.filterLabelKey ?? p.filterLabel) }));
   const [query, setQuery] = useState("");
-  const [protoFilter, setProtoFilter] = useState("SSH");
+  const protoFilter = protocol;
   const [protoDropOpen, setProtoDropOpen] = useState(false);
   const [emptyNewMenuOpen, setEmptyNewMenuOpen] = useState(false);
   const [currentGroupId, setCurrentGroupId] = useState("0");
@@ -119,12 +123,6 @@ export default function WelcomeTab({
     document.addEventListener("mousedown", fn);
     return () => document.removeEventListener("mousedown", fn);
   }, [gridCtx]);
-
-  useEffect(() => {
-    if (PROTO_OPTIONS.length > 0 && !PROTO_OPTIONS.some((p) => p.value === protoFilter)) {
-      setProtoFilter(PROTO_OPTIONS[0].value);
-    }
-  }, [PROTO_OPTIONS, protoFilter]);
 
   const curProto = PROTO_OPTIONS.find((p) => p.value === protoFilter) ?? PROTO_OPTIONS[0];
   const showGrid = layoutMode === "Grid";
@@ -383,7 +381,7 @@ export default function WelcomeTab({
                       onClick={() => {
                         if (p.value !== protoFilter) {
                           setCurrentGroupId("0");
-                          setProtoFilter(p.value);
+                          onProtocolChange(p.value);
                         }
                         setProtoDropOpen(false);
                       }}

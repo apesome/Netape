@@ -18,12 +18,14 @@ function hostAddress(host: Host): string {
   return `${username}${address}${port}`;
 }
 
-export default function HostSelectionTree({ hosts, canPick, filter, emptyLabel, onPick }: {
+export default function HostSelectionTree({ hosts, canPick, filter, emptyLabel, onPick, selectedIds, onPickMany }: {
   hosts: Host[];
   canPick: (host: Host) => boolean;
   filter: string;
   emptyLabel: string;
   onPick: (host: Host) => void;
+  selectedIds?: ReadonlySet<string>;
+  onPickMany?: (hosts: Host[], selected: boolean) => void;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState(() => new Set(getTreeExpanded()));
@@ -60,13 +62,32 @@ export default function HostSelectionTree({ hosts, canPick, filter, emptyLabel, 
     </span>;
   }
 
+  function branchHosts(branch: HostBranch): Host[] {
+    return branch.host.protocol === "Folder"
+      ? branch.children.flatMap(branchHosts)
+      : [branch.host];
+  }
+
+  function bulkButton(items: Host[]) {
+    if (!onPickMany || !items.length) return null;
+    const allSelected = items.every(host => selectedIds?.has(host.id));
+    return (
+      <button type="button" className="host-selection-bulk-btn"
+        onClick={() => onPickMany(items, !allSelected)}>
+        {t(allSelected ? "sftp.menu.clearSelection" : "sftp.menu.selectAll")}
+      </button>
+    );
+  }
+
   function renderNodes(branches: HostBranch[], depth: number) {
     return <ul className="host-selection-tree-list">
       {branches.map(({ host, children, count }) => {
         const folder = children.length > 0;
         const open = folder && (!!query || expanded.has(host.id));
+        const leaves = branchHosts({ host, children, count });
         return <li key={host.id}>
-          <button type="button" className="new-term-row host-selection-row"
+          <div className="host-selection-line">
+          <button type="button" className={`new-term-row host-selection-row${!folder && selectedIds?.has(host.id) ? " is-selected" : ""}`}
             style={{ "--host-selection-depth": depth } as CSSProperties}
             aria-expanded={folder ? open : undefined}
             data-tooltip={folder ? host.name : `${host.name} · ${hostAddress(host)}`}
@@ -88,7 +109,10 @@ export default function HostSelectionTree({ hosts, canPick, filter, emptyLabel, 
               <span className="new-term-row-name">{host.name}</span>
               <span className="new-term-row-sub">{hostAddress(host)}</span>
             </span>}
+            {!folder && selectedIds && <span className="host-selection-check" aria-hidden="true">{selectedIds.has(host.id) ? "✓" : ""}</span>}
           </button>
+          {folder && bulkButton(leaves)}
+          </div>
           {open && renderNodes(children, depth + 1)}
         </li>;
       })}
@@ -97,7 +121,9 @@ export default function HostSelectionTree({ hosts, canPick, filter, emptyLabel, 
 
   const branches = collect("0");
   const rootOpen = !!query || rootExpanded;
+  const allLeaves = branches.flatMap(branchHosts);
   return <>
+    <div className="host-selection-line">
     <button type="button" className="new-term-row host-selection-row"
       aria-expanded={rootOpen} data-tooltip={t("host.root")}
       onClick={() => { if (!query) setRootExpanded(current => !current); }}>
@@ -111,6 +137,8 @@ export default function HostSelectionTree({ hosts, canPick, filter, emptyLabel, 
       </span>
       {groupLabel(t("host.root"), countHosts(branches))}
     </button>
+    {bulkButton(allLeaves)}
+    </div>
     {rootOpen && (branches.length ? renderNodes(branches, 1) : <div className="new-term-empty">{emptyLabel}</div>)}
   </>;
 }

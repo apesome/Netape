@@ -5,6 +5,13 @@ import { invoke } from "@tauri-apps/api/core";
 export interface DiskStat { mount: string; used: number; total: number; pct: number; }
 interface RawNetIface { name: string; rx: number; tx: number; }
 export interface ProcessInfo { pid: string; memPct: number; cmd: string; }
+export interface StatsHistoryPoint {
+  at: number;
+  cpu: number;
+  memory: number;
+  rx: number;
+  tx: number;
+}
 interface RawServerStats {
   cpuCores:   number;
   cpuTotal:   number;
@@ -42,6 +49,8 @@ export interface ServerStats {
   netIfaces:  NetIfaceStat[];
   topProcs:   ProcessInfo[];
   latency:    number;
+  history:    StatsHistoryPoint[];
+  sampleAt:   number;
 }
 
 
@@ -49,7 +58,7 @@ function computeStats(
   cur:     RawServerStats,
   prev:    RawServerStats | null,
   latency: number,
-): Omit<ServerStats, "disks" | "diskUnavailable"> {
+): Omit<ServerStats, "disks" | "diskUnavailable" | "history" | "sampleAt"> {
   let cpu = cur.cpuPct;
   let cpuPerCore: number[] = [];
 
@@ -96,7 +105,11 @@ export function useServerStats(
   enabled  = true,
   intervalMs = 5000,
 ): ServerStats | null {
-  const [stats, setStats] = useState<(ReturnType<typeof computeStats> & { sessionId: string }) | null>(null);
+  const [stats, setStats] = useState<(ReturnType<typeof computeStats> & {
+    sessionId: string;
+    history: StatsHistoryPoint[];
+    sampleAt: number;
+  }) | null>(null);
   const [disk, setDisk] = useState<{ sessionId: string; values: DiskStat[]; unavailable: boolean } | null>(null);
 
   useEffect(() => {
@@ -107,12 +120,25 @@ export function useServerStats(
     let diskTimer: ReturnType<typeof setTimeout>;
     let pingTimer: ReturnType<typeof setTimeout>;
     let latency = -1;
+    let history: StatsHistoryPoint[] = [];
 
     const pollCore = async () => {
       try {
         const snapshot = await invoke<RawServerStats>("ssh_server_stats", { sessionId });
         if (stopped) return;
-        setStats({ ...computeStats(snapshot, previous, latency), sessionId });
+        const computed = computeStats(snapshot, previous, latency);
+        const at = Date.now();
+        history = [
+          ...history,
+          {
+            at,
+            cpu: computed.cpu,
+            memory: computed.memTotal > 0 ? computed.memUsed / computed.memTotal * 100 : 0,
+            rx: computed.netRx,
+            tx: computed.netTx,
+          },
+        ].filter(point => at - point.at <= 30 * 60_000).slice(-900);
+        setStats({ ...computed, sessionId, history, sampleAt: at });
         previous = snapshot;
       } catch {
         // Keep the last snapshot and try again on the same connection.

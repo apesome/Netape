@@ -10,6 +10,8 @@ import { useT } from "../i18n";
 
 interface Props {
   hosts: Host[];
+  protocol: string;
+  onProtocolChange: (protocol: string) => void;
   onToggle: () => void;
   onOpenHost: (host: Host) => void;
   onEditHost: (host: Host) => void;
@@ -22,6 +24,8 @@ interface Props {
 
 export default function Sidebar({
   hosts,
+  protocol,
+  onProtocolChange,
   onToggle,
   onOpenHost,
   onEditHost,
@@ -34,7 +38,6 @@ export default function Sidebar({
   const t = useT();
   const PROTO_OPTIONS = useAvailableProtocols().map((p) => ({ value: p.id, icon: p.icon, label: t(p.filterLabelKey ?? p.filterLabel) }));
   const [filter, setFilter] = useState("");
-  const [protoFilter, setProtoFilter] = useState("SSH");
   const [protoDropOpen, setProtoDropOpen] = useState(false);
   const protoBadgeRef = useRef<HTMLDivElement>(null);
   const { confirmState, confirm, handleOk, handleCancel } = useConfirm();
@@ -49,12 +52,7 @@ export default function Sidebar({
     return () => document.removeEventListener("mousedown", fn);
   }, [protoDropOpen]);
 
-  useEffect(() => {
-    if (PROTO_OPTIONS.length > 0 && !PROTO_OPTIONS.some((p) => p.value === protoFilter)) {
-      setProtoFilter(PROTO_OPTIONS[0].value);
-    }
-  }, [PROTO_OPTIONS, protoFilter]);
-
+  const protoFilter = protocol;
   const curProto = PROTO_OPTIONS.find((p) => p.value === protoFilter) ?? PROTO_OPTIONS[0];
 
   const handleDelete = async (host: Host) => {
@@ -115,7 +113,7 @@ export default function Sidebar({
                   <div
                     key={p.value}
                     className={`proto-prefix-drop-item${protoFilter === p.value ? " active" : ""}`}
-                    onClick={() => { setProtoFilter(p.value); setProtoDropOpen(false); }}
+                    onClick={() => { onProtocolChange(p.value); setProtoDropOpen(false); }}
                   >
                     <span className="proto-drop-icon">{p.icon}</span>
                     <span>{p.label}</span>

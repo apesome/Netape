@@ -79,6 +79,7 @@ interface Props {
   mode?: "dialog" | "drawer";
   drawerWidth?: number;
   readOnly?: boolean;
+  headerActions?: ReactNode;
   onSave: () => void;
   onClose: () => void;
 }
@@ -98,7 +99,7 @@ function emptyTunneling(): Tunneling {
   return { name: "", type: "Local", sourceHost: "127.0.0.1", sourcePort: 8080, destinationHost: "127.0.0.1", destinationPort: 22 };
 }
 
-export default function HostDialog({ host, hosts = [], initialProtocol, mode = "dialog", drawerWidth, readOnly = false, onSave, onClose }: Props) {
+export default function HostDialog({ host, hosts = [], initialProtocol, mode = "dialog", drawerWidth, readOnly = false, headerActions, onSave, onClose }: Props) {
   useT(); // Subscribe to language changes
   // Older S3 profiles recorded only the update date.
   const isNew = !host?.createDate && !(host?.protocol === "S3" && host.updateDate);
@@ -464,6 +465,7 @@ export default function HostDialog({ host, hosts = [], initialProtocol, mode = "
               </div>
             )}
           </div>
+          {headerActions}
           <button className="dialog-x" data-readonly-allowed onClick={onClose}>✕</button>
         </div>
 

@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { t as i18nT, useT } from "../i18n";
+import SystemOverview from "./SystemOverview";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,7 @@ interface Props {
   sessionId?: string;
   onClose: () => void;
   width?: number;
+  headerActions?: ReactNode;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -143,13 +145,13 @@ const IcGauge = () => (
   </svg>
 );
 const IcDocker = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="#2496ed" style={{ flexShrink: 0 }}>
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="#2496ed" style={{ flexShrink: 0 }}>
     <path d="M13.5 9h2v2h-2zM10.5 9h2v2h-2zM7.5 9h2v2h-2zM10.5 6h2v2h-2zM7.5 6h2v2h-2z"/>
     <path d="M22.8 10.3c-.5-.3-1.5-.4-2.3-.2-.1-.8-.6-1.5-1.3-2l-.4-.3-.3.4c-.4.5-.5 1.4-.4 2 .1.4.3.8.6 1.1-.3.2-.8.4-1.5.4H1.1c-.2 1.1.1 2.5.8 3.5.8 1 1.9 1.5 3.4 1.5 3.2 0 5.6-1.5 6.7-4.2.5 0 1.6 0 2.2-1.1h.1c.4.7 1.2 1.1 2 1.1h.1c.2 0 .3-.1.3-.1.6-.2 1.1-.6 1.5-1.1.4.2.8.3 1.3.3.5 0 .9-.1 1.2-.3z"/>
   </svg>
 );
 const IcLayers = () => (
-  <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M1 5l7-3 7 3-7 3-7-3z"/>
     <path d="M1 9l7 3 7-3"/>
     <path d="M1 13l7 3 7-3"/>
@@ -203,23 +205,28 @@ function ResBar({ label, value }: { label: string; value: number }) {
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
-export default function SystemSidebar({ sessionId, onClose, width = 420 }: Props) {
+export default function SystemSidebar({ sessionId, onClose, width = 460, headerActions }: Props) {
   useT();
-  const [tab, setTab] = useState<"process" | "docker">("process");
+  const [tab, setTab] = useState<"overview" | "process" | "docker">("overview");
 
   return (
     <div className="sysbar" style={{ width }}>
       <div className="sysbar-header">
         <div className="sysbar-tabs">
+          <button className={`sysbar-tab${tab === "overview" ? " sysbar-tab--active" : ""}`}
+            onClick={() => setTab("overview")}>{i18nT("sys.tab.overview")}</button>
           <button className={`sysbar-tab${tab === "process" ? " sysbar-tab--active" : ""}`}
             onClick={() => setTab("process")}>{i18nT("sys.tab.process")}</button>
           <button className={`sysbar-tab${tab === "docker"  ? " sysbar-tab--active" : ""}`}
             onClick={() => setTab("docker")}>{i18nT("sys.tab.docker")}</button>
         </div>
+        {headerActions}
         <button className="sysbar-close" onClick={onClose} data-tooltip={i18nT("sys.close")}>✕</button>
       </div>
       <div className="sysbar-body">
-        {tab === "process"
+        {tab === "overview"
+          ? <SystemOverview sessionId={sessionId}/>
+          : tab === "process"
           ? <ProcessPanel sessionId={sessionId} />
           : <DockerPanel  sessionId={sessionId} />}
       </div>

@@ -261,6 +261,12 @@ fn app_update_supported() -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be registered first: a second process exits before any other
+        // plugin or application state is initialized, and restores the window
+        // belonging to the instance that is already running.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         // Windows uses native WINDOWPLACEMENT to restore bounds and mode together.
         // Other platforms retain the existing plugin restore flow.
         .plugin(
